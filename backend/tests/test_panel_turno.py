@@ -253,7 +253,48 @@ def test_un_puesto_que_espera_piezas_no_suma_al_plan(db_session, tenant):
 
     estados = {p["code"]: p["estado"] for p in r["puestos"]}
     assert estados["DOBL-1"] == "preparado"
-    assert r["plan_turno"] == 800  # solo CORTE-1: 100 piezas/h x 8 h
+    # Solo CORTE-1, y solo lo que tiene su orden: 100 piezas (no 100 piezas/h x 8 h)
+    assert r["plan_turno"] == 100
+
+
+def test_el_plan_no_pasa_de_las_piezas_que_tienen_las_ordenes(db_session, tenant, user):
+    """Regresión 08-12: con órdenes de 80 piezas y ritmos de 120 pz/h el panel planificaba
+    8 h a ritmo nominal (1.856 piezas) y daba una velocidad del 4 % con la planta trabajando."""
+    _puesto(db_session, tenant, "PERF-1", ritmo=120)
+    order = make_order(db_session, tenant)
+    line = make_order_line(db_session, order, workstation="PERF-1", total_quantity=80)
+    line.estado = "in_progress"
+    line.produced_quantity = 60
+    db_session.commit()
+    _produce(db_session, tenant, user, order, line, INICIO_B + timedelta(minutes=30), 40)
+    _produce(db_session, tenant, user, order, line, AHORA - timedelta(minutes=30), 20)
+
+    r = resumen_turno(db_session, tenant.id, AHORA)
+
+    assert r["piezas"] == 60
+    assert r["plan_turno"] == 80  # 60 hechas + 20 que faltan, no 120 x 8 = 960
+    assert r["plan_ahora"] == 80
+    # Al ritmo de la última hora saldrían 140, pero la orden solo tiene 80
+    assert r["prevision_cierre"] == 80
+    assert r["eficiencia"]["rendimiento"] == 75.0  # 60 de 80, no 60 de 480
+    assert r["piezas"] <= r["plan_turno"]
+
+
+def test_un_puesto_que_ya_cerro_su_orden_cuenta_lo_hecho_en_el_plan(db_session, tenant, user):
+    """Sin orden en curso pero con piezas en el turno: el plan no puede quedar por debajo."""
+    _puesto(db_session, tenant, "PERF-1", ritmo=120)
+    order = make_order(db_session, tenant)
+    line = make_order_line(db_session, order, workstation="PERF-1", total_quantity=80)
+    line.estado = "completed"
+    line.produced_quantity = 80
+    db_session.commit()
+    _produce(db_session, tenant, user, order, line, INICIO_B + timedelta(minutes=40), 80)
+
+    r = resumen_turno(db_session, tenant.id, AHORA)
+
+    assert r["piezas"] == 80
+    assert r["plan_turno"] == 80
+    assert r["piezas"] <= r["plan_turno"]
 
 def test_la_alerta_de_stock_bajo_se_lee_con_cantidades_redondeadas():
     from app.services.panel_turno import _cant

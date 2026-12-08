@@ -3,10 +3,13 @@
 Todo sale de datos que el sistema registra, nunca de supuestos:
 - piezas del turno: eventos `produce` del ProductionLog dentro de la ventana
   del turno (A 06-14, B 14-22, C 22-06, horario de planta);
-- plan: ritmo nominal (Workstation.piezas_hora_nominal) de los puestos que
-  tienen orden asignada, repartido de forma lineal en las 8 h del turno;
+- plan: por puesto, lo menor entre lo que da su ritmo nominal
+  (Workstation.piezas_hora_nominal) en las 8 h del turno y el trabajo que tiene
+  de verdad (lo que ya ha hecho en el turno + lo que le falta a su orden), repartido
+  de forma lineal. Un puesto con una orden de 80 piezas no planifica 8 h a ritmo
+  nominal;
 - previsión de cierre: piezas actuales + ritmo de la última hora × lo que
-  queda de turno;
+  queda de turno, sin pasar del plan (no se pueden hacer piezas que no hay);
 - paradas: incidencias del turno (abiertas, contando hasta ahora; cerradas,
   con su tiempo de parada declarado);
 - chatarra: kg de los eventos `scrap` frente a los kg consumidos.
@@ -126,6 +129,7 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
         select(
             ProductionLog.timestamp,
             ProductionLog.action,
+            ProductionLog.line_id,
             ProductionLog.quantity,
             # Del JSON solo se leen estas dos claves (el JSON entero pesaba ~400 B por registro)
             ProductionLog.metadata_["consumedMaterial"].as_string().label("consumo_tipo"),
@@ -145,12 +149,27 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
     kg_consumidos = 0.0
     kg_chatarra = 0.0
     tramos = [0.0] * (int(transcurrido // TRAMO_SERIE_MIN) + 1)
+    # Piezas del turno por puesto (para no planificar más de lo que un puesto tiene)
+    ids_linea = {log.line_id for log in logs if log.action == "produce" and log.line_id}
+    puesto_de_linea = (
+        dict(
+            db.execute(
+                select(OrderLine.id, OrderLine.workstation_id).where(OrderLine.id.in_(ids_linea))
+            ).all()
+        )
+        if ids_linea
+        else {}
+    )
+    piezas_puesto: dict[str, float] = {}
     for log in logs:
         cantidad = float(log.quantity or 0)
         if log.action == "scrap":
             kg_chatarra += cantidad
             continue
         piezas += cantidad
+        code = puesto_de_linea.get(log.line_id)
+        if code:
+            piezas_puesto[code] = piezas_puesto.get(code, 0.0) + cantidad
         if _minutos(log.timestamp, ahora) <= 60:
             piezas_ultima_hora += cantidad
         if log.consumo_tipo == "kg":
@@ -192,7 +211,10 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
     paradas_operario = paradas_abiertas_por_puesto(db, tenant_id)
 
     puestos = []
-    plan_hora = 0.0
+    plan_hora = 0.0  # ritmo nominal sumado de los puestos que tienen trabajo
+    plan_turno_f = 0.0
+    plan_ahora_f = 0.0
+    planificados = 0
     for p in monitor:
         ws = puestos_db.get(p["code"])
         grupo = grupos.get(ws.group_id) if ws and ws.group_id else None
@@ -224,9 +246,21 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
         if estado == "en_marcha" and minutos is not None and minutos > SIN_REGISTRAR_MIN:
             estado = "sin_registrar"
         r = ritmo(p["code"])
-        # Un puesto "preparado" espera piezas del paso anterior: no suma capacidad al plan
-        if orden and r and p["estado"] != "pendiente":
-            plan_hora += r
+        if r:
+            # Trabajo real del puesto en el turno: lo que ya ha hecho + lo que le falta a su
+            # orden. Un puesto "preparado" espera piezas del paso anterior: su orden no suma.
+            hechas = piezas_puesto.get(p["code"], 0.0)
+            falta = (
+                max(orden["objetivo"] - orden["piezas"], 0.0)
+                if orden and p["estado"] != "pendiente"
+                else 0.0
+            )
+            plan_puesto = min(r * DURACION_TURNO_MIN / 60, hechas + falta)
+            if plan_puesto > 0:
+                plan_hora += r
+                plan_turno_f += plan_puesto
+                plan_ahora_f += min(r * transcurrido / 60, plan_puesto)
+                planificados += 1
         puestos.append(
             {
                 "code": p["code"],
@@ -256,14 +290,17 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
 
     # --- Plan y previsión ------------------------------------------------------
     if plan_hora > 0:
-        plan_turno = round(plan_hora * DURACION_TURNO_MIN / 60)
-        plan_ahora = round(plan_hora * transcurrido / 60)
+        plan_turno = round(plan_turno_f)
+        plan_ahora = round(plan_ahora_f)
     else:
         plan_turno = plan_ahora = None
     ritmo_reciente = piezas_ultima_hora / min(transcurrido, 60) * 60 if transcurrido >= 30 else None
     prevision = (
         round(piezas + ritmo_reciente * restante / 60) if ritmo_reciente is not None else None
     )
+    if prevision is not None and plan_turno is not None:
+        # No se cierra el turno con más piezas de las que tienen las órdenes
+        prevision = max(min(prevision, plan_turno), round(piezas))
 
     # --- Paradas ---------------------------------------------------------------
     paradas = [
@@ -280,13 +317,13 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
     minutos_parado = sum(x["minutos"] for x in paradas)
 
     # --- Eficiencia del turno (OEE) --------------------------------------------
-    planificados = sum(1 for p in puestos if p["orden"] and p["ritmo_nominal"])
     chatarra_pct = _pct(kg_chatarra, kg_consumidos + kg_chatarra)
     eficiencia = None
     if plan_hora > 0 and transcurrido > 0:
         tiempo_plan = planificados * transcurrido
         disponibilidad = max(1 - minutos_parado / tiempo_plan, 0) if tiempo_plan else 0
-        esperado = plan_hora * transcurrido / 60 * disponibilidad
+        # Lo esperado sale del mismo plan que se enseña, no de 8 h a ritmo nominal
+        esperado = plan_ahora_f * disponibilidad
         rendimiento = min(piezas / esperado, 1) if esperado > 0 else 0
         calidad = 1 - (chatarra_pct or 0) / 100
         factores = {
