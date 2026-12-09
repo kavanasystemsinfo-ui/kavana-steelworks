@@ -374,6 +374,7 @@ def create_retal(
     radio_mm: float,
     order_id,
     line_id,
+    momento=None,
 ) -> dict:
     """Fin de bobina (spec 01 3.9): mide los milímetros de radio y reconcilia.
 
@@ -519,6 +520,8 @@ def create_retal(
         operator_id=user_id,
         action="scrap",
         quantity=float(hidden_merma),
+        # Hora del fin de bobina: la real, o la simulada cuando el simulador rellena un hueco
+        timestamp=momento,
         metadata={
             "radio_mm": radio_mm,
             "peso_restante_kg": float(real_remaining),

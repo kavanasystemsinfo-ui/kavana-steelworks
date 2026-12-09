@@ -328,3 +328,23 @@ def test_picos_solo_almacen_no_puesto(db_session, tenant, user):
     assert len(sugeridos) == 1
     assert sugeridos[0].stock_item_id == bobina.id
     assert sugeridos[0].ubicacion == "Retales"
+
+
+def test_fin_bobina_con_momento_registra_la_chatarra_a_esa_hora(db_session, tenant, user):
+    """Regresión 09-12: al rellenar el hueco de la demo, los fines de bobina se apuntaban a la
+    hora del despertar y metían de golpe la chatarra de horas atrás en el turno en curso."""
+    from app.models import ProductionLog
+    from app.services.inventory import create_retal
+
+    _, bobina, order, line = _setup(db_session, tenant, user)
+    hace_tres_horas = datetime.now(UTC) - timedelta(hours=3)
+
+    create_retal(
+        db_session, tenant.id, user.id,
+        stock_item_id=bobina.id, radio_mm=0,
+        order_id=order.id, line_id=line.id, momento=hace_tres_horas,
+    )
+
+    log = db_session.query(ProductionLog).filter_by(action="scrap", line_id=line.id).one()
+    ts = log.timestamp if log.timestamp.tzinfo else log.timestamp.replace(tzinfo=UTC)
+    assert abs((ts - hace_tres_horas).total_seconds()) < 1
