@@ -586,7 +586,7 @@ def simular_tick(
                     create_retal(
                         db, tenant.id, op.id,
                         stock_item_id=montada.id, radio_mm=0,
-                        order_id=orden.id, line_id=linea.id,
+                        order_id=orden.id, line_id=linea.id, momento=momento_reg,
                     )
                     acciones.append(f"fin de bobina {codigo} en {etiqueta}")
                 except ValueError as exc:
@@ -686,7 +686,7 @@ def simular_tick(
                     create_retal(
                         db, tenant.id, op.id,
                         stock_item_id=linea.active_coil_id, radio_mm=0,
-                        order_id=orden.id, line_id=linea.id,
+                        order_id=orden.id, line_id=linea.id, momento=momento_reg,
                     )
                     acciones.append(f"fin de bobina {codigo} en {etiqueta}")
                 except ValueError:
@@ -705,7 +705,7 @@ def simular_tick(
                     create_retal(
                         db, tenant.id, op.id,
                         stock_item_id=bobina.id, radio_mm=radio,
-                        order_id=orden.id, line_id=linea.id,
+                        order_id=orden.id, line_id=linea.id, momento=momento_reg,
                     )
                     acciones.append(f"fin de bobina {codigo} en {etiqueta} (queda pico)")
                 except ValueError:
