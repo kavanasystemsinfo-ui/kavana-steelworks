@@ -126,6 +126,10 @@ export function estadoTurno(d: PanelTurno): { tono: Tono; titular: string; detal
   if (ritmo.tono === 'ok') {
     titular = parados ? `En ritmo, pero con ${plural(parados, 'puesto parado', 'puestos parados')}` : 'En ritmo'
     if (parados) tono = 'aviso'
+  } else if (d.prevision_cierre !== null && d.prevision_cierre >= d.plan_turno * 0.95) {
+    // Por detrás a esta hora, pero al ritmo actual se llega: no es una alarma roja
+    titular = 'Por detrás a esta hora, pero llegas al plan'
+    tono = 'aviso'
   } else if (ritmo.tono === 'aviso') {
     titular = 'Por debajo del plan'
   } else {

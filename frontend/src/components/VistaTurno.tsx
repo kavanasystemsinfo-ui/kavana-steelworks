@@ -369,7 +369,7 @@ export function VistaTurno({
       </Seccion>
 
       <p className="m-0 text-xs text-p-etiqueta">
-        Se actualiza cada 30 s. El plan sale del ritmo nominal de cada puesto con orden asignada.
+        Se actualiza cada 30 s. El plan de cada puesto sale de su ritmo nominal, sin pasar de las piezas que tiene su orden.
       </p>
     </>
   )

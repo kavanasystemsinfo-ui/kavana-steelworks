@@ -48,4 +48,12 @@ describe('estado del turno', () => {
     expect(e.tono).toBe('mal')
     expect(e.titular).toContain('Muy por debajo')
   })
+
+  it('por detrás a esta hora pero llegando al plan no dice "muy por debajo" (demo 09-12)', () => {
+    // 62 de 108 a esta hora, pero al ritmo actual cierra en 119 de 119
+    const e = estadoTurno(turno({ piezas: 62, plan_ahora: 108, plan_turno: 119, prevision_cierre: 119 }))
+    expect(e.tono).toBe('aviso')
+    expect(e.titular).toBe('Por detrás a esta hora, pero llegas al plan')
+    expect(e.detalle).toContain('119 de 119 piezas (100 %)')
+  })
 })
