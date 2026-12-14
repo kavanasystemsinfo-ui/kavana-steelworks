@@ -84,6 +84,7 @@ def _orden(
         linea_m.real_cost = Decimal(str(metros))
 
     order.updated_at = actualizado
+    order.created_at = actualizado  # sin producción, la fecha de cierre es created_at
     db.commit()
     return order
 
@@ -398,6 +399,7 @@ def _orden_de_familia(db, tenant, numero, *, codigo, kg=100.0, coste_linea=157.0
     linea.real_cost = Decimal(str(coste_linea))
 
     order.updated_at = AHORA
+    order.created_at = AHORA
     db.commit()
     return order
 
@@ -446,7 +448,9 @@ def test_la_fecha_de_cierre_es_la_ultima_produccion_no_updated_at(db_session, te
     238 órdenes completadas, casi todas de meses anteriores."""
     from datetime import timedelta
 
-    from app.models import ProductionLog
+    from sqlalchemy import update
+
+    from app.models import Order, ProductionLog
 
     vieja = _orden(db_session, tenant, "OP-VIEJA", actualizado=AHORA)  # tocada hoy
     db_session.add(
@@ -461,7 +465,15 @@ def test_la_fecha_de_cierre_es_la_ultima_produccion_no_updated_at(db_session, te
             metadata_={},
         )
     )
-    _orden(db_session, tenant, "OP-DEL-MES", actualizado=AHORA)  # sin producción: updated_at
+    _orden(db_session, tenant, "OP-DEL-MES", actualizado=AHORA)  # sin producción: created_at
+    # Creada hace dos meses, sin producción y tocada hoy: no es de este mes
+    sin_prod = _orden(db_session, tenant, "OP-SIN-PROD", actualizado=AHORA)
+    # UPDATE directo: por el ORM, onupdate pondría updated_at a la hora real
+    db_session.execute(
+        update(Order)
+        .where(Order.id == sin_prod.id)
+        .values(created_at=AHORA - timedelta(days=60), updated_at=AHORA)
+    )
     db_session.commit()
 
     r = panel_costes(db_session, tenant.id, periodo="mes", ahora=AHORA)
