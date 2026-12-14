@@ -56,6 +56,20 @@ verificar los tests contra las specs.
 **Trade-off:** el proceso de extracción es lento al inicio, pero evita los
 regresiones que el legacy arrastraba.
 
+### Estándar de coste con fecha (T-185)
+**Problema:** el estimado de material se calculaba con el €/kg actual de
+`Material.cost_per_unit`, así que cambiar el estándar reescribía la desviación
+de órdenes ya cerradas.
+**Decisión:** cada línea guarda `order_lines.std_cost_per_unit`, el €/kg
+estándar vigente al crearla (o al completarla si entonces no había precio > 0).
+Si se corrige el material de la línea, se toma el estándar del material nuevo.
+Estimado, desviación y coste de chatarra sin coste real usan ese valor.
+**Por qué:** una desviación cerrada es un hecho del pasado; el estándar nuevo
+solo vale para órdenes nuevas.
+**Trade-off:** no había histórico de precios, así que la migración rellena las
+líneas existentes con el precio actual: ninguna cifra cambia al migrar y desde
+ahí quedan fijas.
+
 ## Por qué existe este documento
 
 El CV de Jorge, esta landing y este repositorio cuentan la misma historia:
