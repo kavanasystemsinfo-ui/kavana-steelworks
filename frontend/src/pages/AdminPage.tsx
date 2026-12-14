@@ -546,6 +546,12 @@ function PuestosTab() {
       .catch((e) => setErr(e instanceof Error ? e.message : 'Error al actualizar puesto'))
   }
 
+  const toggleBobina = (w: WorkstationOut) => {
+    api.updateWorkstation(w.id, { consume_bobina: w.consume_bobina === false })
+      .then(() => load())
+      .catch((e) => setErr(e instanceof Error ? e.message : 'Error al actualizar puesto'))
+  }
+
   const deactivate = (w: WorkstationOut) => {
     api.deleteWorkstation(w.id)
       .then(() => {
@@ -602,7 +608,13 @@ function PuestosTab() {
             <span className={`text-xs ${w.is_active ? 'text-kavana-ok' : 'text-red-400'}`}>
               {w.is_active ? 'activo' : 'inactivo'}
             </span>
+            <span className="text-xs text-kavana-text-dim">
+              {w.consume_bobina === false ? 'piezas del paso anterior' : 'consume bobina'}
+            </span>
             <div className="ml-auto flex items-center gap-2">
+              <Button variant="ghost" onClick={() => toggleBobina(w)}>
+                {w.consume_bobina === false ? 'Marcar: consume bobina' : 'Marcar: sin bobina'}
+              </Button>
               <Button variant="ghost" onClick={() => toggleActive(w)}>
                 {w.is_active ? 'Desactivar' : 'Activar'}
               </Button>

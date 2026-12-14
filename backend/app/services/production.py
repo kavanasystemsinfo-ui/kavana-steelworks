@@ -45,6 +45,23 @@ def _resolver_usuario(db: Session, tenant_id, user_id):
     return _system_user(db, tenant_id)
 
 
+def linea_usa_bobina(db: Session, tenant_id, linea: OrderLine) -> bool:
+    """¿Este paso transforma material de bobina?
+
+    Lo decide el puesto (``Workstation.consume_bobina``): corte y perfilado sí;
+    punzonar, plegar, soldar, armar o esmerilar trabajan las piezas que llegan
+    del paso anterior, sin bobina (Jorge, 14-12). Puesto desconocido: sí (D-018).
+    """
+    from app.models import Workstation
+
+    consume = db.scalar(
+        select(Workstation.consume_bobina).where(
+            Workstation.tenant_id == tenant_id, Workstation.code == linea.workstation_id
+        )
+    )
+    return consume is None or bool(consume)
+
+
 def _resolve_active_material(db: Session, linea: OrderLine) -> tuple[Any, StockItem | None]:
     """Material de la bobina activa (lote-first, spec 01 3.12)."""
     if linea.active_coil_id:
@@ -156,8 +173,9 @@ def record_production(
     material, bobina_activa = _resolve_active_material(db, linea)
     modo_auditoria = bobina_activa is not None and qty > 0
 
-    # D-018: si qty > 0 y no hay bobina vinculada, rechazar
-    if qty > 0 and bobina_activa is None:
+    # D-018: el paso que transforma bobina no produce sin bobina vinculada. Los
+    # pasos que trabajan piezas del anterior no llevan bobina (su límite es el WIP)
+    if qty > 0 and bobina_activa is None and linea_usa_bobina(db, tenant_id, linea):
         raise ValueError(
             "No hay bobina vinculada a esta línea. "
             "Vincula una bobina antes de registrar producción."
@@ -280,8 +298,8 @@ def record_production(
         # El material ya se cargó en bulk al vincular (linkCoil); solo labor
         linea.real_cost = (linea.real_cost or Decimal("0")) + incremental_labor_cost
     else:
-        # Sin bobina pero con qty > 0 no llega aquí (se rechazó arriba)
-        # Solo llega aquí qty == 0 y hours > 0 (solo horas)
+        # Sin bobina: solo horas (qty == 0) o un paso que trabaja piezas del
+        # anterior (sin material: no suma coste de material)
         linea.real_cost = (
             (linea.real_cost or Decimal("0")) + incremental_material_cost + incremental_labor_cost
         )

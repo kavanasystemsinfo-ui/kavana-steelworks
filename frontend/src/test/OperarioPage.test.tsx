@@ -1825,4 +1825,72 @@ describe('T-160: el panel trabaja sobre la línea del puesto elegido', () => {
     })
     expect(llamadas.some((u) => u.includes('line_id=L-RB1'))).toBe(false)
   })
+
+  it('en un puesto que trabaja piezas del paso anterior no pide bobina (T-187)', async () => {
+    const user = userEvent.setup()
+    const llamadas: { url: string; body?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        const u = String(url)
+        llamadas.push({ url: u, body: typeof init?.body === 'string' ? init.body : undefined })
+        if (u.includes('/admin/workstations')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => [
+              { id: 'w1', code: 'P-K300', name: 'Perfiladora', color: '#333', group_id: null, is_active: true },
+              { id: 'w2', code: 'RB-1', name: 'Robot', color: '#333', group_id: null, is_active: true },
+            ],
+          })
+        }
+        if (u.includes('/orders/available')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => [
+              { id: 'OPS', numero: 'OP-SOLD', estado: 'active', cliente: 'C', fecha_entrega: null, workstation_id: 'RB-1' },
+            ],
+          })
+        }
+        if (u.includes('/orders/OPS')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              id: 'OPS',
+              numero: 'OP-SOLD',
+              estado: 'active',
+              lines: [{ id: 'L-RB1', linea_numero: 2, workstation_id: 'RB-1' }],
+            }),
+          })
+        }
+        if (u.includes('/production/ficha')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              numero: 'OP-SOLD', cliente: 'C', fecha_entrega: null, plazo: null,
+              modelo: null, modelo_nombre: null, material: null, material_nombre: null,
+              ancho_mm: null, espesor_mm: null, largo_mm: null, ritmo: null,
+              total: 400, hechas: 0, faltan: 400, bobina: null, tramo_desde: null,
+              usa_bobina: false,
+            }),
+          })
+        }
+        if (u.includes('/production/record')) {
+          return Promise.resolve({ ok: true, json: async () => ({ incremental_quantity: 5 }) })
+        }
+        if (u.includes('/quality/models')) {
+          return Promise.resolve({ ok: true, json: async () => [] })
+        }
+        return Promise.resolve({ ok: true, json: async () => null })
+      }),
+    )
+    renderPage()
+    await screen.findByText('Selecciona tu puesto de trabajo')
+    await user.click(screen.getByRole('button', { name: /RB-1/ }))
+    await user.click(await screen.findByText('OP-SOLD'))
+
+    expect(await screen.findByText('Producir piezas')).toBeInTheDocument()
+    expect(screen.queryByText('Vincular bobina')).not.toBeInTheDocument()
+    expect(screen.getByText(/no lleva bobina/)).toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Registrar piezas' })).toBeInTheDocument()
+  })
 })

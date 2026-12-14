@@ -21,6 +21,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -157,5 +158,10 @@ class Workstation(UUIDMixin, TimestampMixin, Base):
         Numeric(12, 2), nullable=False, default=Decimal("0")
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # El puesto transforma material de bobina (corte, perfilado). Si no, trabaja
+    # las piezas del paso anterior y no vincula bobina (T-187).
+    consume_bobina: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sa_true()
+    )
 
     group: Mapped[WorkstationGroup | None] = relationship(back_populates="workstations")

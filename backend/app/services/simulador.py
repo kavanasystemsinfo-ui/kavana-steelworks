@@ -52,6 +52,13 @@ from app.services.seed_planta import operario_de
 from app.services.shifts import en_horario_laboral
 
 MINUTOS_POR_PIEZA = Decimal("3")
+# Una orden de fabricación lleva cientos de piezas (Jorge, 14-12). Las pequeñas
+# solo son repasos: piezas con defecto que vuelven a soldadura.
+PIEZAS_ORDEN = (200, 600)
+PIEZAS_REPASO = (20, 60)
+PROB_REPASO = 0.12
+PUESTO_REPASO = "RB-1"
+MARCA_REPASO = "repaso"
 ORDENES_ACTIVAS_MIN = 5  # suficientes para que la mayoría de los puestos tengan trabajo
 
 # Solo las órdenes de la propia demo (simulador y semillas) las mueve el simulador.
@@ -86,6 +93,7 @@ def _condicion_plantilla(tenant_id):
         Order.estado == "completed",
         Order.cliente != "Cliente demo",
         _es_orden_de_demo(),
+        ~Order.notas.contains(MARCA_REPASO),
     )
 
 
@@ -140,6 +148,14 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
     plantillas = {
         oid: ws for oid, ws in _estructura_plantillas(db, tenant_id).items() if ws and ws <= activos
     }
+    sin_bobina = {
+        w.code
+        for w in db.scalars(
+            select(Workstation).where(
+                Workstation.tenant_id == tenant_id, Workstation.consume_bobina.is_(False)
+            )
+        )
+    }
     ocupados = {
         ln.workstation_id
         for o in db.scalars(
@@ -165,37 +181,64 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
             _plantillas_cache.pop(tenant_id, None)  # la plantilla ya no existe: releer
             break
         ocupados |= {ln.workstation_id for ln in plantilla.lines}
+        lineas_plantilla = sorted(plantilla.lines, key=lambda x: x.linea_numero)
+        repaso = PUESTO_REPASO in activos and rng.random() < PROB_REPASO
+        if repaso:
+            base = next(
+                (ln for ln in lineas_plantilla if ln.workstation_id == PUESTO_REPASO), None
+            )
+            repaso = base is not None
+        if repaso:
+            lineas_plantilla = [base]
+            piezas = Decimal(rng.randint(*PIEZAS_REPASO))
+            notas = (
+                "Orden generada por el simulador (demo): repaso de piezas con "
+                "defecto de soldadura devueltas por calidad."
+            )
+        else:
+            piezas = Decimal(rng.randrange(PIEZAS_ORDEN[0], PIEZAS_ORDEN[1] + 1, 10))
+            notas = "Orden generada por el simulador (demo)."
         orden = Order(
             tenant_id=tenant_id,
             numero=next_sequence(db, tenant_id, "order"),
             estado="active",
             cliente=plantilla.cliente,
             fecha_entrega=datetime.now(UTC) + timedelta(days=7),
-            notas="Orden generada por el simulador (demo).",
+            notas=notas,
         )
         db.add(orden)
         db.flush()
-        tope_paso = None
-        for ln in sorted(plantilla.lines, key=lambda x: x.linea_numero):
-            total = ln.total_quantity if tope_paso is None else min(ln.total_quantity, tope_paso)
-            tope_paso = total
+        for numero, ln in enumerate(lineas_plantilla, start=1):
+            # Solo el paso que transforma la bobina lleva objetivo de material
+            # (escalado a las piezas nuevas); los demás trabajan sus piezas
+            objetivo = None
+            if (
+                not repaso
+                and ln.workstation_id not in sin_bobina
+                and ln.target_material_qty
+                and ln.total_quantity
+            ):
+                objetivo = (ln.target_material_qty / ln.total_quantity * piezas).quantize(
+                    Decimal("0.0001")
+                )
             db.add(
                 OrderLine(
                     order_id=orden.id,
-                    linea_numero=ln.linea_numero,
+                    linea_numero=numero,
                     product_id=ln.product_id,
                     modelo_id=ln.modelo_id,
                     material_id=ln.material_id,
                     workstation_id=ln.workstation_id,
                     estado="pending",
-                    total_quantity=total,
+                    total_quantity=piezas,
                     meters_per_piece=ln.meters_per_piece,
-                    target_material_qty=ln.target_material_qty,
-                    target_material_unit=ln.target_material_unit,
+                    target_material_qty=objetivo,
+                    target_material_unit=ln.target_material_unit if objetivo else None,
                 )
             )
         db.commit()
-        acciones.append(f"lanza {orden.numero} (copia de {plantilla.numero})")
+        tipo = "repaso" if repaso else "copia"
+        acciones.append(f"lanza {orden.numero} ({tipo} de {plantilla.numero}, {piezas} uds)")
     return acciones
 
 
@@ -470,11 +513,12 @@ def simular_tick(
         return operario_de(usuarios_planta, db, tenant.id, puesto, momento) or operario
 
     acciones: list[str] = _reponer_ordenes(db, tenant.id, rng)
-    ritmos = {
-        w.code: w.piezas_hora_nominal
-        for w in db.scalars(select(Workstation).where(Workstation.tenant_id == tenant.id))
-        if w.piezas_hora_nominal
-    }
+    puestos_tenant = list(
+        db.scalars(select(Workstation).where(Workstation.tenant_id == tenant.id))
+    )
+    ritmos = {w.code: w.piezas_hora_nominal for w in puestos_tenant if w.piezas_hora_nominal}
+    # Puestos que trabajan piezas del paso anterior: no vinculan bobina (T-187)
+    sin_bobina = {w.code for w in puestos_tenant if not w.consume_bobina}
     saltos: list[str] = []
 
     def soltar_bobina(linea: OrderLine, orden: Order, motivo: str) -> None:
@@ -606,7 +650,11 @@ def simular_tick(
                 db.refresh(linea)
 
         # 2. Vincular bobina FIFO del material de la línea
-        if linea.active_coil_id is None and linea.material_id is not None:
+        if (
+            linea.active_coil_id is None
+            and linea.material_id is not None
+            and linea.workstation_id not in sin_bobina
+        ):
             # En el relleno, recepción y vinculación quedan justo antes de la pieza
             # (no a la hora real): la trazabilidad no puede enseñar producción con
             # una bobina que aún no había llegado

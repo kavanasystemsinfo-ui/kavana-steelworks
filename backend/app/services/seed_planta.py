@@ -26,6 +26,10 @@ PUESTOS_PLANTA = [
     ("ES-2", "Esmeriladora E-2", "Terminación", "#16a085", "34", "quantity", "20"),
 ]
 
+# Puestos que trabajan las piezas del paso anterior: no vinculan bobina (T-187).
+# Solo el corte (L-3015) y el perfilado (P-313, P-K300) transforman la bobina.
+PUESTOS_SIN_BOBINA = ("PU-80", "PL-220", "RB-1", "AR-1", "ES-2")
+
 # Puestos de siembras anteriores: se desactivan, no se borran
 PUESTOS_ANTIGUOS = (
     "CORTE-1", "PUNZ-1", "DOBL-1", "SOL-1", "GALV-1", "MONT-1", "MONT-2",
@@ -127,6 +131,7 @@ def asegurar_planta_realista(db: Session, tenant_id) -> dict:
                     tenant_id=tenant_id, group_id=grupos[grupo].id, code=code, name=nombre,
                     color=color, hourly_cost=Decimal(coste), registration_method=metodo,
                     piezas_hora_nominal=Decimal(ritmo), is_active=True,
+                    consume_bobina=code not in PUESTOS_SIN_BOBINA,
                 )
             )
             cambios["puestos"] += 1
@@ -228,6 +233,60 @@ def asegurar_asignaciones_modelo_puesto(db: Session, tenant_id, recetas) -> int:
                 creadas += 1
     db.flush()
     return creadas
+
+
+def asegurar_puestos_sin_bobina(db: Session, tenant_id) -> int:
+    """Marca los puestos que no transforman bobina y les suelta la bobina montada.
+
+    Solo la primera vez (los cinco aún marcados como consumidores): si el
+    supervisor lo cambia después desde Admin, no se pisa. La bobina se suelta
+    con unlink_coil, que devuelve al stock lo no consumido. Devuelve las
+    bobinas soltadas.
+    """
+    from app.models import Order, OrderLine
+    from app.services.inventory import unlink_coil
+
+    puestos = list(
+        db.scalars(
+            select(Workstation).where(
+                Workstation.tenant_id == tenant_id, Workstation.code.in_(PUESTOS_SIN_BOBINA)
+            )
+        )
+    )
+    if not puestos or not all(p.consume_bobina for p in puestos):
+        return 0
+    for p in puestos:
+        p.consume_bobina = False
+    db.flush()
+    quien = db.scalar(
+        select(User).where(User.tenant_id == tenant_id, User.email == "operario@demo.local")
+    )
+    soltadas = 0
+    if quien is None:
+        return 0
+    lineas = db.execute(
+        select(OrderLine, Order)
+        .join(Order, Order.id == OrderLine.order_id)
+        .where(
+            Order.tenant_id == tenant_id,
+            OrderLine.workstation_id.in_(PUESTOS_SIN_BOBINA),
+            OrderLine.active_coil_id.is_not(None),
+        )
+    ).all()
+    for linea, orden in lineas:
+        try:
+            unlink_coil(
+                db, tenant_id, quien.id,
+                stock_item_id=linea.active_coil_id, order_id=orden.id, line_id=linea.id,
+                commit=False,
+            )
+            soltadas += 1
+        except ValueError:
+            # Una bobina que no se puede soltar se queda montada: el puesto ya no
+            # la usa y el simulador no le vincula otra
+            continue
+    db.flush()
+    return soltadas
 
 
 # Recetas que recorren los 8 puestos (como RECETAS_FLUJO, con los puestos nuevos)

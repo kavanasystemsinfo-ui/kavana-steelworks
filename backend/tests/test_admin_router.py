@@ -479,3 +479,25 @@ def test_list_workstations_operario_puede_leer(db_session, tenant):
     operario = make_user(db_session, tenant, email="op-work@test.local", role="operator")
     r = _do(db_session, operario, "get", "/api/v1/admin/workstations")
     assert r.status_code == 200, r.text
+
+
+def test_el_supervisor_marca_si_un_puesto_consume_bobina(db_session, tenant, admin_user):
+    """T-187: un puesto de soldadura o plegado trabaja piezas, no bobina."""
+    creado = _do(
+        db_session,
+        admin_user,
+        "post",
+        "/api/v1/admin/workstations",
+        json={"code": "SOLD-9", "name": "Soldadura 9"},
+    ).json()
+    assert creado["consume_bobina"] is True  # por defecto, la regla estricta D-018
+
+    r = _do(
+        db_session,
+        admin_user,
+        "patch",
+        f"/api/v1/admin/workstations/{creado['id']}",
+        json={"consume_bobina": False},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["consume_bobina"] is False

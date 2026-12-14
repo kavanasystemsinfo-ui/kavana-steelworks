@@ -390,6 +390,9 @@ def seed_estanterias(db: Session, reparar: bool = True) -> dict:
             from app.services.seed_planta import asegurar_asignaciones_modelo_puesto
 
             asegurar_asignaciones_modelo_puesto(db, tenant.id, RECETAS_PLANTA)
+            from app.services.seed_planta import asegurar_puestos_sin_bobina
+
+            asegurar_puestos_sin_bobina(db, tenant.id)
         except Exception:  # noqa: BLE001
             db.rollback()
             logging.getLogger(__name__).exception(
