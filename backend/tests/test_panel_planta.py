@@ -131,17 +131,20 @@ def test_entregas_a_tiempo_y_periodo_anterior(db_session, tenant, user):
             10,
             meta={"efficiency": 100},
         )
-    # Semana anterior: 5 piezas
+    # Semana pasada a esta hora (martes pasado): 5 piezas
     _log(
         db_session,
         tenant,
         user,
         a_tiempo,
         line,
-        LUNES - timedelta(days=2),
+        LUNES - timedelta(days=6),
         5,
         meta={"efficiency": 100},
     )
+    # Sábado pasado y jueves pasado: fuera de la franja comparable
+    for momento in (LUNES - timedelta(days=2), LUNES - timedelta(days=4)):
+        _log(db_session, tenant, user, a_tiempo, line, momento, 7, meta={"efficiency": 100})
 
     r = resumen_planta(db_session, tenant.id, "semana", AHORA)
 
@@ -202,3 +205,22 @@ def test_un_puesto_dado_de_baja_no_sale_en_la_comparativa(db_session, tenant):
     db_session.commit()
     r = resumen_planta(db_session, tenant.id, "semana", AHORA)
     assert [p["puesto"] for p in r["detalle_puestos"]] == ["ACT-1"]
+
+
+def test_ventana_anterior_misma_franja_del_ciclo():
+    from app.services.panel_planta import ventana_anterior, ventana_periodo
+
+    # Semana: lunes 00:00 a miércoles 11:00 de la semana pasada, no el fin de semana
+    desde, hasta = ventana_periodo("semana", AHORA)
+    assert ventana_anterior("semana", desde, hasta) == (
+        desde - timedelta(days=7),
+        hasta - timedelta(days=7),
+    )
+    # Hoy, un lunes: se compara con el viernes, no con el domingo parado
+    lunes_mediodia = LUNES + timedelta(hours=12)
+    desde, hasta = ventana_periodo("hoy", lunes_mediodia)
+    a, b = ventana_anterior("hoy", desde, hasta)
+    assert a == desde - timedelta(days=3) and b == hasta - timedelta(days=3)
+    # Hoy, un miércoles: el martes
+    desde, hasta = ventana_periodo("hoy", AHORA)
+    assert ventana_anterior("hoy", desde, hasta)[0] == desde - timedelta(days=1)

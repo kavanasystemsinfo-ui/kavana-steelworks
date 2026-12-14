@@ -1,7 +1,7 @@
 """Vista Planta del panel de mando: ¿cómo va la planta y dónde perdemos?
 
 Para el jefe de planta o el CTO: el periodo (hoy, esta semana, últimas 8
-semanas) frente al periodo anterior de la misma duración, con datos
+semanas) frente a la misma franja del periodo anterior, con datos
 registrados y nada supuesto:
 - horas trabajadas de cada puesto: piezas / eficiencia de cada evento
   `produce` (la eficiencia la guarda record_production como piezas/hora);
@@ -48,6 +48,25 @@ def ventana_periodo(periodo: str, ahora: datetime) -> tuple[datetime, datetime]:
         "8semanas": lunes - timedelta(weeks=SEMANAS_TENDENCIA - 1),
     }[periodo]
     return inicio.astimezone(UTC), _utc(ahora)
+
+
+def ventana_anterior(periodo: str, desde: datetime, hasta: datetime) -> tuple[datetime, datetime]:
+    """Franja con la que se compara, del mismo largo y en el mismo punto del ciclo.
+
+    - semana: la misma franja de la semana pasada (lunes 00:00 hasta esta hora).
+      Antes se tomaban las horas justo anteriores al lunes (el fin de semana) y
+      el panel decía «la semana anterior: 13 piezas» con 2.370 fabricadas.
+    - hoy: la misma franja del último día laborable (el lunes se compara con
+      el viernes, no con el domingo parado).
+    - 8semanas: las 8 semanas anteriores.
+    """
+    if periodo == "semana":
+        return desde - timedelta(days=7), hasta - timedelta(days=7)
+    if periodo == "hoy":
+        dia = desde.astimezone(TZ_PLANTA).weekday()
+        atras = timedelta(days={0: 3, 6: 2}.get(dia, 1))
+        return desde - atras, hasta - atras
+    return desde - (hasta - desde), desde
 
 
 def _pct(parte: float, total: float) -> float | None:
@@ -263,9 +282,8 @@ def resumen_planta(
 ) -> dict:
     ahora = _utc(ahora or datetime.now(UTC))
     desde, hasta = ventana_periodo(periodo, ahora)
-    duracion = hasta - desde
     actual = _medir(db, tenant_id, desde, hasta)
-    anterior = _medir(db, tenant_id, desde - duracion, desde)
+    anterior = _medir(db, tenant_id, *ventana_anterior(periodo, desde, hasta))
     entregas = _entregas(db, tenant_id, desde, hasta)
 
     ordenes = [

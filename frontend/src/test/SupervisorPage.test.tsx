@@ -437,7 +437,7 @@ describe('Panel de Supervisor (planta en un vistazo)', () => {
     await user.click(screen.getByRole('button', { name: 'Hoy' }))
 
     expect(screen.getByRole('button', { name: 'Hoy' })).toHaveAttribute('aria-pressed', 'true')
-    expect((await screen.findAllByText(/vs ayer/)).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText(/vs día anterior/)).length).toBeGreaterThan(0)
     vi.unstubAllGlobals()
   })
 

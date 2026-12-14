@@ -784,10 +784,14 @@ def _link_coil(
     stock_item_id,
     order_id,
     line_id,
+    momento=None,
 ) -> dict:
     from sqlalchemy import select
 
     from app.models import MaterialTransaction, Order, OrderLine, StockItem
+
+    # Hora de los movimientos de kardex: la real, salvo el simulador al rellenar huecos
+    fecha_mov = {"created_at": momento} if momento is not None else {}
 
     if user_id is None:
         from app.services.receiving import _system_user
@@ -862,6 +866,7 @@ def _link_coil(
                 cantidad_nueva=Decimal("0"),
                 motivo=f"Ubicada en {workstation} (Vinculada a orden {order.numero})",
                 realizado_por=user_id,
+                **fecha_mov,
             )
         )
 
@@ -909,6 +914,7 @@ def _link_coil(
             cantidad_nueva=coil_weight,
             motivo=f"Bobina vinculada a la Línea. Carga total de Entrada: {coil_weight:.2f}kg",
             realizado_por=user_id,
+            **fecha_mov,
         )
     )
 

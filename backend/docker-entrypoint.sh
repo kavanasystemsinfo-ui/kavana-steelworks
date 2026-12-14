@@ -16,18 +16,9 @@ from app.services.seed_estanterias import seed_estanterias
 with Session(engine) as db:
     resultado = seed_demo(db)
     print(f"[seed] created={resultado['created']} tenant={resultado['tenant']}")
-    resultado2 = seed_estanterias(db)
+    # Sin reparaciones: las hace el simulador con la API ya arrancada (T-186)
+    resultado2 = seed_estanterias(db, reparar=False)
     print(f"[seed-estanterias] created={resultado2['created']} tenant={resultado2['tenant']}")
-
-    # Reparación idempotente de la demo: códigos de bobina SIM- repetidos. Si falla, no
-    # debe impedir que la API arranque.
-    try:
-        from app.services.inventory import reparar_codigos_duplicados_demo
-
-        print(f"[repair] codigos SIM- renombrados={reparar_codigos_duplicados_demo(db)}")
-    except Exception as exc:  # noqa: BLE001
-        db.rollback()
-        print(f"[repair] omitido: {exc}")
 PY
 
 echo "[entrypoint] arrancando uvicorn en 0.0.0.0:8000"

@@ -439,3 +439,31 @@ def test_material_sin_familia_conocida_cae_en_sin_clasificar(db_session, tenant)
 
     assert [fila["familia"] for fila in datos["por_familia"]] == ["sin_clasificar"]
     assert datos["por_familia"][0]["etiqueta"] == "Sin clasificar"
+
+
+def test_la_fecha_de_cierre_es_la_ultima_produccion_no_updated_at(db_session, tenant, user):
+    """Un arranque de la API tocó updated_at de todas las órdenes y el mes enseñaba
+    238 órdenes completadas, casi todas de meses anteriores."""
+    from datetime import timedelta
+
+    from app.models import ProductionLog
+
+    vieja = _orden(db_session, tenant, "OP-VIEJA", actualizado=AHORA)  # tocada hoy
+    db_session.add(
+        ProductionLog(
+            tenant_id=tenant.id,
+            order_id=vieja.id,
+            line_id=vieja.lines[0].id,
+            operator_id=user.id,
+            timestamp=AHORA - timedelta(days=60),  # terminó hace dos meses
+            action="produce",
+            quantity=10,
+            metadata_={},
+        )
+    )
+    _orden(db_session, tenant, "OP-DEL-MES", actualizado=AHORA)  # sin producción: updated_at
+    db_session.commit()
+
+    r = panel_costes(db_session, tenant.id, periodo="mes", ahora=AHORA)
+
+    assert r["ordenes_completadas"] == 1

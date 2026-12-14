@@ -116,7 +116,11 @@ def test_el_backend_arranca_y_para_el_bucle_del_simulador(monkeypatch):
     from fastapi.testclient import TestClient
 
     import app.main as main
+    import app.services.simulador as sim
 
+    # Solo se prueba que el bucle arranca y se para: sin trabajo real contra la BD
+    monkeypatch.setattr(sim, "reparar_demo_en_sesion", lambda: {})
+    monkeypatch.setattr(sim, "_relleno_en_sesion", lambda: {})
     monkeypatch.setattr(main.settings, "simulador_minutos", 5)
     with TestClient(main.app) as client:
         assert client.get("/health").status_code == 200
@@ -257,3 +261,127 @@ def test_el_simulador_sigue_trabajando_con_ordenes_propias(db_session):
         resultado = simular_tick(db_session, rng)
         produjo = produjo or any(a.startswith("produce") for a in resultado["acciones"])
     assert produjo, resultado
+
+
+def test_la_reposicion_copia_la_bobina_de_proveedor_no_un_resto_de_prueba(db_session):
+    """El 21-11 entró en producción una bobina de prueba de 40 kg y el simulador la
+    copió 1.073 veces: la perfiladora hacía 5 piezas por bobina y la demo se frenó."""
+    from decimal import Decimal
+
+    from app.models import Material, StockItem
+    from app.services.receiving import receive_coil
+    from app.services.simulador import _reponer_bobina
+
+    tenant = _demo(db_session)
+    fleje = db_session.scalar(
+        select(Material).where(Material.tenant_id == tenant.id, Material.code == "FLEJE-D265-18")
+    )
+    mayor = max(
+        s.cantidad_inicial
+        for s in db_session.scalars(select(StockItem).where(StockItem.material_id == fleje.id))
+    )
+    receive_coil(
+        db_session, tenant.id, None,
+        material_id=fleje.id, lote="PRUEBA-T162", coil_id="PRUEBA-T162-A", peso=Decimal("40"),
+    )
+    db_session.commit()
+
+    nueva = _reponer_bobina(db_session, tenant.id, fleje.id, None)
+
+    assert nueva.cantidad_inicial == mayor
+    assert nueva.cantidad_inicial > Decimal("1000")
+
+
+def test_el_relleno_no_produce_con_bobinas_que_aun_no_habian_llegado(db_session):
+    """Trazabilidad del relleno: recepción y vinculación de cada bobina quedan antes
+    de su primera pieza (antes salían a la hora real, después de la producción)."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import func
+
+    from app.models import MaterialTransaction, StockItem
+    from app.services.medicion import _utc
+    from app.services.simulador import simular_tick
+
+    tenant = _demo(db_session)
+    rng = random.Random(3)
+    # Un día laborable en el pasado, como hace rellenar_hueco tramo a tramo
+    base = datetime.now(UTC) - timedelta(days=3)
+    while base.weekday() >= 5:
+        base -= timedelta(days=1)
+    base = base.replace(hour=9, minute=0, second=0, microsecond=0)
+    for i in range(60):
+        simular_tick(db_session, rng, minutos_tick=5, ahora=base + timedelta(minutes=5 * i))
+
+    primeras: dict[str, datetime] = {}
+    for log in db_session.scalars(
+        select(ProductionLog).where(
+            ProductionLog.tenant_id == tenant.id,
+            ProductionLog.action == "produce",
+            ProductionLog.timestamp >= base - timedelta(minutes=5),
+        )
+    ):
+        coil = (log.metadata_ or {}).get("activeCoilId")
+        if coil:
+            t = _utc(log.timestamp)
+            primeras[coil] = min(primeras.get(coil, t), t)
+    assert primeras, "el relleno no produjo nada"
+
+    import uuid
+
+    revisadas = 0
+    for coil, primera in primeras.items():
+        bobina = db_session.get(StockItem, uuid.UUID(coil))
+        if bobina.coil_id.startswith("SIM-"):  # las que recibe el propio simulador
+            assert _utc(bobina.fecha_entrada) <= primera, bobina.coil_id
+        primer_vinculo = db_session.scalar(
+            select(func.min(MaterialTransaction.created_at)).where(
+                MaterialTransaction.stock_item_id == bobina.id,
+                MaterialTransaction.motivo.contains("Bobina vinculada"),
+                MaterialTransaction.created_at >= base - timedelta(minutes=5),
+            )
+        )
+        if primer_vinculo is not None:
+            revisadas += 1
+            assert _utc(primer_vinculo) <= primera, bobina.coil_id
+    assert revisadas > 0, "el relleno no vinculó ninguna bobina"
+
+
+def test_el_arranque_no_pasa_las_reparaciones_de_la_demo(db_session, monkeypatch):
+    """Las reparaciones recorren todas las órdenes contra Neon: en el arranque
+    retrasaban 30 s el primer acceso. Con reparar=False no se llaman."""
+    import app.services.seed_estanterias as se
+
+    _demo(db_session)
+    llamadas = []
+    for nombre in ("reparar_historico_demo", "reparar_demo_coherente", "reparar_costes_demo"):
+        monkeypatch.setattr(se, nombre, lambda *a, n=nombre, **k: llamadas.append(n))
+
+    resultado = se.seed_estanterias(db_session, reparar=False)
+
+    assert resultado["created"] is False
+    assert llamadas == []
+    se.seed_estanterias(db_session)  # por defecto sí repara
+    assert "reparar_costes_demo" in llamadas
+
+
+def test_el_bucle_repara_la_demo_antes_del_primer_relleno(monkeypatch):
+    import asyncio
+
+    import app.services.simulador as sim
+
+    orden = []
+
+    async def falso_bloqueo(trabajo, *args):
+        orden.append(trabajo.__name__)
+        if trabajo is sim._relleno_en_sesion:
+            raise asyncio.CancelledError
+        return {}
+
+    monkeypatch.setattr(sim, "_con_bloqueo", falso_bloqueo)
+    try:
+        asyncio.run(sim.bucle_simulador(5))
+    except asyncio.CancelledError:
+        pass
+
+    assert orden == ["reparar_demo_en_sesion", "_relleno_en_sesion"]

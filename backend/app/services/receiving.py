@@ -56,6 +56,7 @@ def receive_coil(
     supplier_coil_id: str | None = None,
     origen: str = "recepcion",  # 'recepcion' | 'alta_manual'
     creada_por_user_id = None,  # opcional, por defecto user_id
+    momento: datetime | None = None,  # hora de entrada (simulador al rellenar huecos)
 ) -> StockItem:
     """Da de alta una bobina recibida y registra su entrada en Kardex.
 
@@ -105,7 +106,7 @@ def receive_coil(
         thickness_mm=Decimal(str(espesor_final)) if espesor_final else None,
         coste_por_unidad=coste_por_unidad,
         costing_method=costing_method,
-        fecha_entrada=datetime.now(UTC),
+        fecha_entrada=momento or datetime.now(UTC),
         ubicacion=ubicacion,
         estado="activo",
         heat_number=heat_number,
@@ -130,6 +131,7 @@ def receive_coil(
             cantidad_nueva=peso_dec,
             motivo=f"Recepción de bobina {bobina.coil_id} (lote {lote})",
             realizado_por=user_id,
+            **({"created_at": momento} if momento is not None else {}),
         )
     )
 
