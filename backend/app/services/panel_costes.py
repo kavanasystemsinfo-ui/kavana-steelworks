@@ -15,8 +15,9 @@ Decisiones de esta capa (no re-decidir sin migración):
   tests fijen el periodo sin tocar el reloj.
 - **Fecha de compleción = última producción de la orden.** ``Order`` no tiene
   ``completed_at``; la última pieza registrada es cuándo terminó de verdad.
-  Solo una orden sin producción cae a ``updated_at`` (antes era el proxy de
-  todas, y cualquier escritura masiva movía el histórico entero al mes actual).
+  Sin producción se usa ``created_at``, que nunca cambia (antes ``updated_at``
+  era el proxy de todas y cualquier escritura masiva movía el histórico entero
+  al mes actual).
 - **€/kg solo con líneas en kg.** El material consumido se toma de
   ``real_material_qty`` de las líneas con ``target_material_unit == "kg"``; las
   líneas en metros quedan fuera del ratio (numerador y denominador se filtran
@@ -164,10 +165,11 @@ def _ordenes_completadas(
 ) -> list[Order]:
     """Órdenes completadas cuya fecha de cierre cae en la ventana.
 
-    Fecha de cierre = última producción registrada de la orden (``updated_at``
-    solo si no tiene ninguna). ``updated_at`` cambia con cualquier escritura:
-    un arranque de la API lo tocó en todas y el panel enseñaba 238 órdenes
-    «completadas este mes», muchas con 0 kg. Queda en ``orden.fecha_cierre``.
+    Fecha de cierre = última producción registrada de la orden. ``updated_at``
+    cambia con cualquier escritura: un arranque de la API lo tocó en todas y el
+    panel enseñaba 238 órdenes «completadas este mes». Sin producción registrada
+    se usa ``created_at``, que no cambia (con ``updated_at`` 9 órdenes de octubre
+    sin producción salían «de este mes» con 0 kg). Queda en ``orden.fecha_cierre``.
     """
     ultima = (
         select(ProductionLog.order_id, func.max(ProductionLog.timestamp).label("fin"))
@@ -175,7 +177,7 @@ def _ordenes_completadas(
         .group_by(ProductionLog.order_id)
         .subquery()
     )
-    cierre = func.coalesce(ultima.c.fin, Order.updated_at)
+    cierre = func.coalesce(ultima.c.fin, Order.created_at)
     filas = db.execute(
         select(Order, cierre)
         .outerjoin(ultima, ultima.c.order_id == Order.id)
