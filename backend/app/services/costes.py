@@ -2,7 +2,11 @@
 
 Frontera MES/ERP (ISA-95): aquí solo se VALORA lo que pasa en planta con dos
 tablas de precios que ya existen en el modelo:
-- Material.cost_per_unit (€/kg estándar del material)
+- Material.cost_per_unit (€/kg estándar del material), congelado en cada
+  línea como OrderLine.std_cost_per_unit al crearla (o al completarla si
+  entonces no había precio). El estimado usa el valor congelado: cambiar el
+  estándar hoy no reescribe la desviación de órdenes pasadas. Solo una línea
+  aún sin congelar cae al precio actual del material.
 - Workstation.hourly_cost (€/h del puesto)
 
 Nada de facturas, clientes ni contabilidad: eso es del ERP del cliente.
@@ -44,15 +48,23 @@ def coste_hora_puesto(db: Session, tenant_id, workstation_code: str | None) -> D
         return Decimal("0")
 
 
+def precio_estandar_linea(linea: OrderLine, material: Material | None) -> Decimal:
+    """€/kg estándar de la línea: el congelado en la línea; si aún no tiene, el
+    actual del material; si tampoco, 0."""
+    if linea.std_cost_per_unit is not None:
+        return linea.std_cost_per_unit
+    if material is not None:
+        return material.cost_per_unit or Decimal("0")
+    return Decimal("0")
+
+
 def _coste_kg_linea(linea: OrderLine, material: Material | None) -> Decimal:
     """€/kg real de la línea (lo pagado por las bobinas); si no hay, el estándar."""
     real_qty = linea.real_material_qty or Decimal("0")
     real_cost = linea.real_material_cost or Decimal("0")
     if real_qty > 0 and real_cost > 0:
         return real_cost / real_qty
-    if material is not None:
-        return material.cost_per_unit or Decimal("0")
-    return Decimal("0")
+    return precio_estandar_linea(linea, material)
 
 
 def costes_linea(linea: OrderLine, material: Material | None) -> dict:
@@ -64,13 +76,9 @@ def costes_linea(linea: OrderLine, material: Material | None) -> dict:
     scrap_coste = scrap_kg * _coste_kg_linea(linea, material)
 
     estimado = None
-    if (
-        material is not None
-        and linea.target_material_qty
-        and linea.target_material_qty > 0
-        and (material.cost_per_unit or 0) > 0
-    ):
-        estimado = linea.target_material_qty * material.cost_per_unit
+    precio_std = precio_estandar_linea(linea, material)
+    if linea.target_material_qty and linea.target_material_qty > 0 and precio_std > 0:
+        estimado = linea.target_material_qty * precio_std
 
     return {
         "real_material": real_material,

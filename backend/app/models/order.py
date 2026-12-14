@@ -12,6 +12,8 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    event,
+    select,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -104,9 +106,38 @@ class OrderLine(UUIDMixin, TimestampMixin, Base):
     scrap_material_qty: Mapped[Decimal] = mapped_column(
         Numeric(14, 4), nullable=False, default=Decimal("0")
     )
+    # €/kg estándar del material congelado en la línea (estándar con fecha):
+    # se guarda al crear la línea o, si entonces no había precio, al completarla.
+    # El estimado y la desviación se calculan contra este valor, así que cambiar
+    # Material.cost_per_unit hoy no reescribe órdenes pasadas.
+    std_cost_per_unit: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
     active_coil_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("stock_items.id")
     )
     active_coil_code: Mapped[str | None] = mapped_column(String(100))
 
     order: Mapped[Order] = relationship(back_populates="lines")
+
+
+def _precio_estandar_vigente(connection, material_id) -> Decimal | None:
+    """€/kg estándar actual del material; None si no hay precio (> 0) configurado."""
+    from app.models.material import Material
+
+    precio = connection.scalar(select(Material.cost_per_unit).where(Material.id == material_id))
+    return precio if precio is not None and precio > 0 else None
+
+
+@event.listens_for(OrderLine, "before_insert")
+def _congelar_estandar_al_crear(mapper, connection, target: OrderLine) -> None:
+    if target.std_cost_per_unit is None and target.material_id is not None:
+        target.std_cost_per_unit = _precio_estandar_vigente(connection, target.material_id)
+
+
+@event.listens_for(OrderLine, "before_update")
+def _congelar_estandar_al_completar(mapper, connection, target: OrderLine) -> None:
+    if (
+        target.std_cost_per_unit is None
+        and target.material_id is not None
+        and target.estado == "completed"
+    ):
+        target.std_cost_per_unit = _precio_estandar_vigente(connection, target.material_id)
