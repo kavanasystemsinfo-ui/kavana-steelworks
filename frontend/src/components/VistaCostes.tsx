@@ -52,8 +52,14 @@ const conSigno = (n: number, sufijo: string) => `${n > 0 ? '+' : ''}${fmtDec(n, 
 /** Fecha de la ventana tal como la manda el backend (sin reinterpretar la zona
  *  horaria: la ventana es la de planta, no la del navegador). */
 const fmtFechaVentana = (iso: string) => {
-  const [anio, mes, dia] = iso.slice(0, 10).split('-')
-  return `${dia}/${mes}/${anio}`
+  // Fecha en horario de planta: el backend manda UTC y el 1 de diciembre a
+  // las 00:00 en Madrid es el 30 de noviembre a las 23:00 UTC
+  return new Date(iso).toLocaleDateString('es-ES', {
+    timeZone: 'Europe/Madrid',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
 }
 const fmtDiaMes = (iso: string) => fmtFechaVentana(iso).slice(0, 5)
 
@@ -149,7 +155,7 @@ export function VistaCostes() {
           <h1 className="m-0 text-2xl font-bold tracking-tight">Cuánto cuesta producir</h1>
           {datos && (
             <p className="m-0 mt-1 text-sm text-p-texto2">
-              Del {fmtFechaVentana(datos.desde)} al {fmtFechaVentana(datos.hasta)} · horario de planta
+              Del {fmtFechaVentana(datos.desde)} al {fmtFechaVentana(new Date(Date.parse(datos.hasta) - 1).toISOString())} · horario de planta
             </p>
           )}
         </div>

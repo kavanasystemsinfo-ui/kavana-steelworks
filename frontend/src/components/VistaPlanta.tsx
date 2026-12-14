@@ -16,8 +16,8 @@ const PERIODOS: { valor: PeriodoPlanta; texto: string }[] = [
 ]
 
 const NOMBRE: Record<PeriodoPlanta, { este: string; anterior: string; corto: string }> = {
-  hoy: { este: 'hoy', anterior: 'ayer a esta hora', corto: 'ayer' },
-  semana: { este: 'esta semana', anterior: 'la semana anterior', corto: 'sem. anterior' },
+  hoy: { este: 'hoy', anterior: 'el día laborable anterior a esta hora', corto: 'día anterior' },
+  semana: { este: 'esta semana', anterior: 'la semana pasada a esta hora', corto: 'sem. pasada' },
   '8semanas': { este: 'en 8 semanas', anterior: 'las 8 semanas anteriores', corto: 'periodo anterior' },
 }
 
@@ -119,6 +119,13 @@ export function VistaPlanta({
   const causa = d.paradas.por_causa[0]
   const freno = d.puestos[0]
 
+  // «pero» solo cuando la tendencia y el objetivo van en sentidos contrarios
+  // («mejorando, pero por debajo»); si no, «y» («empeorando y por debajo»)
+  const conector = (enObjetivo: boolean, dif: number | null) => {
+    if (dif === null || Math.abs(dif) <= 0.5) return ', '
+    return (dif > 0) !== enObjetivo ? ', pero ' : ' y '
+  }
+
   // Frase de estado: cómo está la eficiencia, hacia dónde va y qué la frena
   let banner: { tono: Tono; titular: string; detalle: string }
   if (!ef) {
@@ -146,7 +153,7 @@ export function VistaPlanta({
     }
     banner = {
       tono: tonoObjetivo(ef.oee, obj.oee),
-      titular: `Eficiencia ${fmtNum(ef.oee)} %${tendencia}${ef.oee >= obj.oee ? ', ' : ', pero '}${frente}`,
+      titular: `Eficiencia ${fmtNum(ef.oee)} %${tendencia}${conector(ef.oee >= obj.oee, delta)}${frente}`,
       detalle: partes.join(' ') || 'Sin paradas registradas en el periodo.',
     }
   }

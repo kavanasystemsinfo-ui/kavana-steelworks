@@ -22,8 +22,14 @@ const ESTE: Record<PeriodoPanel, string> = {
 const OBJETIVO_CHATARRA_PCT = 3
 
 const fecha = (iso: string) => {
-  const [anio, mes, dia] = iso.slice(0, 10).split('-')
-  return `${dia}/${mes}/${anio}`
+  // Fecha en horario de planta: el backend manda UTC y el 1 de diciembre a
+  // las 00:00 en Madrid es el 30 de noviembre a las 23:00 UTC
+  return new Date(iso).toLocaleDateString('es-ES', {
+    timeZone: 'Europe/Madrid',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
 }
 
 /** Vista Material: kilos transformados y merma, sin euros. Usa los mismos datos del
@@ -62,7 +68,7 @@ export function VistaMaterial() {
           <h1 className="m-0 text-2xl font-bold tracking-tight">Material y merma</h1>
           {datos && (
             <p className="m-0 mt-1 text-sm text-p-texto2">
-              Del {fecha(datos.desde)} al {fecha(datos.hasta)} · horario de planta
+              Del {fecha(datos.desde)} al {fecha(new Date(Date.parse(datos.hasta) - 1).toISOString())} · horario de planta
             </p>
           )}
         </div>

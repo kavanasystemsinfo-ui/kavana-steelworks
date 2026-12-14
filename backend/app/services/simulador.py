@@ -199,31 +199,42 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
     return acciones
 
 
-def _reponer_bobina(db: Session, tenant_id, material_id, user_id) -> StockItem | None:
-    """Recibe una bobina igual a la última del material (flujo real de recepción)."""
+def _reponer_bobina(
+    db: Session, tenant_id, material_id, user_id, momento: datetime | None = None
+) -> StockItem | None:
+    """Recibe una bobina de proveedor del material (flujo real de recepción).
+
+    Copia la bobina MÁS PESADA del material, no la última: una bobina de prueba
+    pequeña (el 21-11 entró una de 40 kg) no debe convertirse en el tamaño de
+    todas las reposiciones. Con bobinas de 60 kg la perfiladora hacía 5 piezas
+    por bobina y la demo entera parecía frenada.
+    """
     from app.services.receiving import receive_coil
 
-    ultima = db.scalar(
+    referencia = db.scalar(
         select(StockItem)
         .where(StockItem.tenant_id == tenant_id, StockItem.material_id == material_id)
-        .order_by(StockItem.fecha_entrada.desc())
+        .order_by(StockItem.cantidad_inicial.desc(), StockItem.fecha_entrada.desc())
+        .limit(1)
     )
-    if ultima is None:
+    if referencia is None:
         return None
     # Sufijo aleatorio de 32 bits: cientos de reposiciones en el mismo segundo no repiten
     # código (con 16 bits el test de muchos ticks chocaba de vez en cuando)
-    marca = f"{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:8].upper()}"
+    sello = (momento or datetime.now(UTC)).strftime("%Y%m%d%H%M%S")
+    marca = f"{sello}-{uuid.uuid4().hex[:8].upper()}"
     return receive_coil(
         db, tenant_id, user_id,
         material_id=material_id,
         lote=f"SIM-{marca}",
-        coil_id=f"SIM-{ultima.material.code}-{marca}",
-        peso=ultima.cantidad_inicial,
-        width_mm=ultima.width_mm,
-        thickness_mm=ultima.thickness_mm,
-        coste_real=ultima.coste_por_unidad,
+        coil_id=f"SIM-{referencia.material.code}-{marca}",
+        peso=referencia.cantidad_inicial,
+        width_mm=referencia.width_mm,
+        thickness_mm=referencia.thickness_mm,
+        coste_real=referencia.coste_por_unidad,
         ubicacion="ALMACEN",
-        grado_acero=ultima.grado_acero,
+        grado_acero=referencia.grado_acero,
+        momento=momento,
     )
 
 
@@ -596,9 +607,17 @@ def simular_tick(
 
         # 2. Vincular bobina FIFO del material de la línea
         if linea.active_coil_id is None and linea.material_id is not None:
+            # En el relleno, recepción y vinculación quedan justo antes de la pieza
+            # (no a la hora real): la trazabilidad no puede enseñar producción con
+            # una bobina que aún no había llegado
+            momento_vinculo = (
+                momento_reg - timedelta(minutes=1) if momento_reg is not None else None
+            )
             bobina = _bobina_fifo(db, tenant.id, linea.material_id)
             if bobina is None:
-                bobina = _reponer_bobina(db, tenant.id, linea.material_id, op.id)
+                bobina = _reponer_bobina(
+                    db, tenant.id, linea.material_id, op.id, momento=momento_vinculo
+                )
                 if bobina is None:
                     saltos.append(f"{etiqueta}: sin bobinas de su material")
                     continue
@@ -607,6 +626,7 @@ def simular_tick(
                 link_coil(
                     db, tenant.id, op.id,
                     stock_item_id=bobina.id, order_id=orden.id, line_id=linea.id,
+                    momento=momento_vinculo,
                 )
                 acciones.append(f"vincula {bobina.coil_id} a {etiqueta}")
             except ValueError as exc:
@@ -826,6 +846,30 @@ def rellenar_hueco(
     return {"tenant": str(tenant.id), "pasos": pasos, "acciones": acciones, "saltos": saltos}
 
 
+def reparar_demo_en_sesion() -> dict:
+    """Reparaciones idempotentes de la demo, fuera del arranque de la API.
+
+    Antes corrían en el entrypoint, antes de uvicorn: el primer visitante
+    esperaba 30 s. Ahora corren aquí, en un hilo y con la API ya respondiendo,
+    antes del primer relleno. Si fallan, la demo sigue como estaba.
+    """
+    from app.core.database import SessionLocal
+    from app.services.inventory import reparar_codigos_duplicados_demo
+    from app.services.seed_estanterias import seed_estanterias
+
+    db = SessionLocal()
+    try:
+        resultado = seed_estanterias(db, reparar=True)
+        try:
+            resultado["codigos_sim_renombrados"] = reparar_codigos_duplicados_demo(db)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logger.exception("[simulador] reparación de códigos SIM omitida")
+        return resultado
+    finally:
+        db.close()
+
+
 def _relleno_en_sesion() -> dict:
     from app.core.database import SessionLocal
 
@@ -905,7 +949,12 @@ async def _con_bloqueo(trabajo, *args):
 
 
 async def bucle_simulador(minutos: int) -> None:
-    """Relleno al despertar y un tick cada `minutos` en horario laboral. Nunca tumba la API."""
+    """Reparaciones de la demo, relleno al despertar y un tick cada `minutos` en
+    horario laboral. Nunca tumba la API."""
+    try:
+        await _con_bloqueo(reparar_demo_en_sesion)
+    except Exception:
+        logger.exception("[simulador] reparaciones de la demo fallidas; se sigue sin ellas")
     while True:
         try:
             relleno = await _con_bloqueo(_relleno_en_sesion)

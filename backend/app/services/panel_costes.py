@@ -13,10 +13,10 @@ Decisiones de esta capa (no re-decidir sin migración):
   del siguiente, todos en ``TZ_PLANTA`` y convertidos a UTC para consultar.
   ``ahora`` es inyectable (por defecto ``datetime.now(UTC)``) para que los
   tests fijen el periodo sin tocar el reloj.
-- **Fecha de compleción = ``Order.updated_at``.** ``Order`` no tiene
-  ``completed_at`` y esta fase no admite migraciones: ``updated_at`` es el
-  proxy de "completada en el periodo". Es una aproximación declarada (una
-  orden completada y luego reabierta cambia de periodo), no un dato exacto.
+- **Fecha de compleción = última producción de la orden.** ``Order`` no tiene
+  ``completed_at``; la última pieza registrada es cuándo terminó de verdad.
+  Solo una orden sin producción cae a ``updated_at`` (antes era el proxy de
+  todas, y cualquier escritura masiva movía el histórico entero al mes actual).
 - **€/kg solo con líneas en kg.** El material consumido se toma de
   ``real_material_qty`` de las líneas con ``target_material_unit == "kg"``; las
   líneas en metros quedan fuera del ratio (numerador y denominador se filtran
@@ -57,10 +57,10 @@ import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Incidencia, Material, Order, OrderLine, Product, Tenant
+from app.models import Incidencia, Material, Order, OrderLine, Product, ProductionLog, Tenant
 from app.services.costes import coste_hora_puesto, costes_linea, costes_por_orden
 from app.services.shifts import TZ_PLANTA
 
@@ -162,18 +162,36 @@ def _contexto(db: Session, tenant_id: uuid.UUID) -> dict:
 def _ordenes_completadas(
     db: Session, tenant_id: uuid.UUID, desde: datetime, hasta: datetime
 ) -> list[Order]:
-    return list(
-        db.scalars(
-            select(Order)
-            .where(
-                Order.tenant_id == tenant_id,
-                Order.estado == "completed",
-                Order.updated_at >= desde,
-                Order.updated_at < hasta,
-            )
-            .order_by(Order.updated_at.desc())
-        ).all()
+    """Órdenes completadas cuya fecha de cierre cae en la ventana.
+
+    Fecha de cierre = última producción registrada de la orden (``updated_at``
+    solo si no tiene ninguna). ``updated_at`` cambia con cualquier escritura:
+    un arranque de la API lo tocó en todas y el panel enseñaba 238 órdenes
+    «completadas este mes», muchas con 0 kg. Queda en ``orden.fecha_cierre``.
+    """
+    ultima = (
+        select(ProductionLog.order_id, func.max(ProductionLog.timestamp).label("fin"))
+        .where(ProductionLog.tenant_id == tenant_id)
+        .group_by(ProductionLog.order_id)
+        .subquery()
     )
+    cierre = func.coalesce(ultima.c.fin, Order.updated_at)
+    filas = db.execute(
+        select(Order, cierre)
+        .outerjoin(ultima, ultima.c.order_id == Order.id)
+        .where(
+            Order.tenant_id == tenant_id,
+            Order.estado == "completed",
+            cierre >= desde,
+            cierre < hasta,
+        )
+        .order_by(cierre.desc())
+    ).all()
+    ordenes = []
+    for orden, fin in filas:
+        orden.fecha_cierre = fin
+        ordenes.append(orden)
+    return ordenes
 
 
 def _lineas_por_orden(
@@ -525,7 +543,7 @@ def _tendencia(db: Session, tenant_id: uuid.UUID, hoy: date, ctx: dict) -> list[
         lineas = _lineas_por_orden(db, [orden.id]).get(orden.id, [])
         acumulado = _acumular(lineas, ctx["materiales"])
         semana = _inicio_semana(
-            _aware_utc(orden.updated_at).astimezone(TZ_PLANTA).date()
+            _aware_utc(orden.fecha_cierre).astimezone(TZ_PLANTA).date()
         )
         if semana not in semanas:
             continue

@@ -344,12 +344,18 @@ PRODUCTOS = [
 ]
 
 
-def seed_estanterias(db: Session) -> dict:
+def seed_estanterias(db: Session, reparar: bool = True) -> dict:
     """Siembra el catalogo de estanterias. Idempotente.
 
     Busca el tenant por identidad estable (ver buscar_tenant_demo en
     seed_demo): en produccion el slug es 'demo-aceros'. Si el catalogo ya
-    existe solo asegura el rename del tenant.
+    existe asegura el rename del tenant y, con ``reparar``, pasa las
+    reparaciones de siembras antiguas.
+
+    El arranque de la API llama con ``reparar=False``: las reparaciones
+    recorren todas las órdenes línea a línea contra Neon y retrasaban 30 s el
+    primer acceso a la demo. Las ejecuta el simulador en segundo plano
+    (simulador.reparar_demo_en_sesion) con la API ya respondiendo.
     """
     from app.services.seed_demo import buscar_tenant_demo
 
@@ -360,6 +366,9 @@ def seed_estanterias(db: Session) -> dict:
     _renombrar_tenant(db, tenant)
 
     if db.scalar(select(Product).where(Product.code == "EST-PORTICO")) is not None:
+        if not reparar:
+            db.commit()
+            return {"created": False, "tenant": str(tenant.id)}
         # Reparaciones de siembras antiguas ya desplegadas: datos coherentes y
         # costes derivados de los consumos, nunca cifras escritas a mano.
         # La reparación del histórico es best-effort: datos de demo no pueden
