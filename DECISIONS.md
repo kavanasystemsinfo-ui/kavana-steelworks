@@ -62,6 +62,7 @@ regresiones que el legacy arrastraba.
 de órdenes ya cerradas.
 **Decisión:** cada línea guarda `order_lines.std_cost_per_unit`, el €/kg
 estándar vigente al crearla (o al completarla si entonces no había precio > 0).
+Si se corrige el material de la línea, se toma el estándar del material nuevo.
 Estimado, desviación y coste de chatarra sin coste real usan ese valor.
 **Por qué:** una desviación cerrada es un hecho del pasado; el estándar nuevo
 solo vale para órdenes nuevas.

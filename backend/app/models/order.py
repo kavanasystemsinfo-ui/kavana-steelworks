@@ -13,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     event,
+    inspect,
     select,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -135,6 +136,15 @@ def _congelar_estandar_al_crear(mapper, connection, target: OrderLine) -> None:
 
 @event.listens_for(OrderLine, "before_update")
 def _congelar_estandar_al_completar(mapper, connection, target: OrderLine) -> None:
+    # Si se corrige el material de la línea, el estándar guardado era el de otro
+    # material: se vuelve a tomar el vigente del material nuevo.
+    if inspect(target).attrs.material_id.history.has_changes():
+        target.std_cost_per_unit = (
+            _precio_estandar_vigente(connection, target.material_id)
+            if target.material_id is not None
+            else None
+        )
+        return
     if (
         target.std_cost_per_unit is None
         and target.material_id is not None

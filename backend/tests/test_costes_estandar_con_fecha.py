@@ -115,6 +115,20 @@ def test_sin_precio_al_crear_se_congela_al_completar(db_session, tenant):
     assert fila["desviacion_material"] == 20.0
 
 
+def test_corregir_el_material_toma_el_estandar_del_material_nuevo(db_session, tenant):
+    equivocado = make_material(db_session, tenant, code="ACERO-MAL", cost=9.0)
+    correcto = make_material(db_session, tenant, code="ACERO-BIEN", cost=2.0)
+    order = make_order(db_session, tenant, numero="OP-CORRIGE")
+    line = make_order_line(db_session, order, material=equivocado)
+    _completar_ayer(db_session, order, line)
+
+    line.material_id = correcto.id
+    db_session.commit()
+
+    assert line.std_cost_per_unit == Decimal("2.00")
+    assert _fila(db_session, tenant, "OP-CORRIGE")["estimado_material"] == 200.0
+
+
 def test_chatarra_sin_coste_real_usa_el_estandar_congelado(db_session, tenant):
     material = make_material(db_session, tenant, code="ACERO-SCRAP", cost=2.0)
     order = make_order(db_session, tenant, numero="OP-SCRAP")
