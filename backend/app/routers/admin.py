@@ -161,6 +161,7 @@ class WorkstationOut(BaseModel):
     last_maintenance_reset: datetime | None = None
     accumulated_hours: float
     is_active: bool
+    consume_bobina: bool = True
 
 
 class WorkstationCreate(BaseModel):
@@ -173,6 +174,8 @@ class WorkstationCreate(BaseModel):
     group_id: uuid.UUID | None = None
     maintenance_interval_hours: int = 0
     maintenance_pre_warning_hours: int = 0
+    # False: trabaja las piezas del paso anterior y no vincula bobina (T-187)
+    consume_bobina: bool = True
 
 
 class WorkstationUpdate(BaseModel):
@@ -185,6 +188,7 @@ class WorkstationUpdate(BaseModel):
     maintenance_interval_hours: int | None = None
     maintenance_pre_warning_hours: int | None = None
     is_active: bool | None = None
+    consume_bobina: bool | None = None
 
 
 # ── Tenant ──────────────────────────────────────────────────────────────────
@@ -434,6 +438,7 @@ def create_workstation(body: WorkstationCreate, db: DbDep, current_user: AdminDe
         maintenance_interval_hours=body.maintenance_interval_hours,
         maintenance_pre_warning_hours=body.maintenance_pre_warning_hours,
         is_active=True,
+        consume_bobina=body.consume_bobina,
     )
     db.add(ws)
     db.commit()
@@ -460,6 +465,8 @@ def update_workstation(
         ws.hourly_cost = Decimal(str(body.hourly_cost))
     if body.piezas_hora_nominal is not None:
         ws.piezas_hora_nominal = Decimal(str(body.piezas_hora_nominal))
+    if body.consume_bobina is not None:
+        ws.consume_bobina = body.consume_bobina
     if body.registration_method is not None:
         if body.registration_method not in ("timer", "quantity", "manual"):
             raise HTTPException(

@@ -365,6 +365,9 @@ export function OperarioPage() {
     const t = setInterval(() => setAhora(Date.now()), 30000)
     return () => clearInterval(t)
   }, [])
+  // Puesto que trabaja piezas del paso anterior (soldar, plegar, armar...): sin bobina
+  const sinBobina = ficha?.usa_bobina === false
+  const puedeProducir = vinculada || sinBobina
   const minutosTramo = ficha?.tramo_desde
     ? Math.max(0, Math.round((ahora - new Date(ficha.tramo_desde).getTime()) / 60000))
     : null
@@ -718,7 +721,7 @@ export function OperarioPage() {
     e.preventDefault()
     // Toast clearing removed - toasts now persist until next operation
 
-    if (!modelo || !ordenDetalle || !scan) return
+    if (!modelo || !ordenDetalle || (!scan && !sinBobina)) return
     if (!requireConexion('registrar el autocontrol')) return
     const lista = Object.entries(mediciones)
       .filter(([, v]) => v !== '' && v !== undefined)
@@ -732,7 +735,7 @@ export function OperarioPage() {
         order_id: ordenDetalle.id,
         workstation_id: ordenDetalle.workstation_id ?? '',
         manufacturing_model_id: modelo.id,
-        stock_item_id: scan.id,
+        ...(scan ? { stock_item_id: scan.id } : {}),
         measurements: lista,
       })
       showToast("success", estadoCalidad(res.record?.overall_status ?? ''))
@@ -848,7 +851,7 @@ export function OperarioPage() {
   const handleRecordProduction = async (e: React.FormEvent) => {
     e.preventDefault()
     showToast('success', '')
-    if (!scan) return
+    if (!scan && !sinBobina) return
     if (!ordenDetalle || !ordenDetalle.line_id) {
       showToast('error', 'No se pudo obtener la orden activa')
       return
@@ -1113,7 +1116,7 @@ export function OperarioPage() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div data-tour-step="op-paso">
           <p className="text-xs text-p-texto2">Paso actual</p>
-          <p className="text-lg font-bold">{parada ? 'Máquina parada' : vinculada ? 'Producir piezas' : 'Vincular bobina'}</p>
+          <p className="text-lg font-bold">{parada ? 'Máquina parada' : puedeProducir ? 'Producir piezas' : 'Vincular bobina'}</p>
         </div>
         <span className="flex-1" />
         <span className="text-sm text-p-texto2">{wsSel ?? 'puesto por defecto'}</span>
@@ -1169,7 +1172,7 @@ export function OperarioPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] items-start">
         {/* Izquierda: la acción principal (vincular o registrar) */}
         <div className="space-y-4">
-          {!vinculada ? (
+          {!puedeProducir ? (
             <>
         <form
           onSubmit={handleScan}
@@ -1272,6 +1275,11 @@ export function OperarioPage() {
               className="bg-p-tarjeta border border-p-borde border-t-4 border-t-p-ok rounded-2xl p-6 space-y-4"
             >
               <h2 className="text-xl font-bold">Registrar producción</h2>
+              {sinBobina && (
+                <p className="text-sm text-p-texto2">
+                  Este puesto trabaja las piezas que llegan del paso anterior: no lleva bobina.
+                </p>
+              )}
               <CalculadoraBotones puesto={wsSel ?? ordenDetalle?.workstation_id ?? null} onSumar={sumar} />
               <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-start">
                 <div className="space-y-3">
@@ -1415,7 +1423,7 @@ export function OperarioPage() {
             />
           )}
 
-          {vinculada && puedeAutocontrol && (
+          {puedeProducir && puedeAutocontrol && (
             <div className="bg-p-tarjeta border border-p-borde border-t-4 border-t-p-gris rounded-2xl p-5">
           {/* Autocontrol de calidad (spec 04): no bloquea, solo informa */}
           {puedeAutocontrol && (

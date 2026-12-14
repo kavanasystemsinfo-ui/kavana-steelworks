@@ -83,7 +83,7 @@ def _plazo(entrega: datetime | None, faltan: Decimal, ritmo: Decimal | None) -> 
 
 
 def ficha_orden(db: Session, tenant_id, user_id, order_id, line_id) -> dict:
-    from app.services.production import _calcular_kg_por_pieza
+    from app.services.production import _calcular_kg_por_pieza, linea_usa_bobina
 
     orden = db.get(Order, order_id)
     linea = db.get(OrderLine, line_id)
@@ -149,5 +149,7 @@ def ficha_orden(db: Session, tenant_id, user_id, order_id, line_id) -> dict:
         "hechas": float(hechas),
         "faltan": float(faltan),
         "bobina": bobina,
+        # False: el paso trabaja piezas del anterior y el panel no pide bobina
+        "usa_bobina": linea_usa_bobina(db, tenant_id, linea),
         "tramo_desde": desde.isoformat() if desde else None,
     }

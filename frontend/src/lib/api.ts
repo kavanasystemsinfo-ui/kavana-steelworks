@@ -161,6 +161,8 @@ export interface FichaOrden {
   bobina: { id: string; codigo: string; kg: number; kg_inicial: number; piezas_estimadas: number | null } | null
   /** Desde cuándo cuentan las horas del próximo registro (se apuntan solas). */
   tramo_desde: string | null
+  /** false: el puesto trabaja piezas del paso anterior y no pide bobina */
+  usa_bobina?: boolean
 }
 
 /** Calculadora de embalaje de un puesto (piezas/paquete × paquetes/fila × filas/palet). */
@@ -603,6 +605,8 @@ export interface WorkstationOut {
   last_maintenance_reset: string | null
   accumulated_hours: number
   is_active: boolean
+  /** false: trabaja las piezas del paso anterior y no vincula bobina */
+  consume_bobina?: boolean
 }
 
 /** Objetivos de planta de la empresa (los no configurados llegan con su valor por defecto). */
@@ -1048,7 +1052,7 @@ export const api = {
     })
   },
 
-  createQualityCheck(data: { order_id: string; workstation_id: string; manufacturing_model_id: string; stock_item_id: string; measurements: { check_name: string; value_entered: number | boolean | string }[] }): Promise<{ record: { overall_status: string } }> {
+  createQualityCheck(data: { order_id: string; workstation_id: string; manufacturing_model_id: string; stock_item_id?: string; measurements: { check_name: string; value_entered: number | boolean | string }[] }): Promise<{ record: { overall_status: string } }> {
     return request('/quality/checks', {
       method: 'POST',
       body: JSON.stringify(data),
