@@ -35,3 +35,6 @@ con el rol Supervisor, contrastado con la base de producción (Neon, proyecto
 - La consola del panel integrado de Claude muestra un fallo al registrar el
   service worker; `sw.js` responde 200, probablemente es del panel. Mirar en
   Chrome normal.
+- `test_el_backend_arranca_y_para_el_bucle_del_simulador` tarda 260 s en
+  local (también en `main`): el bloqueo del simulador espera a conectar con
+  un Postgres que en local no existe. No afecta a producción; alarga la suite.
