@@ -390,6 +390,10 @@ def seed_estanterias(db: Session, reparar: bool = True) -> dict:
             from app.services.seed_planta import asegurar_asignaciones_modelo_puesto
 
             asegurar_asignaciones_modelo_puesto(db, tenant.id, RECETAS_PLANTA)
+            # Planes de control con las cotas que mide cada puesto (T-191)
+            from app.services.autocontrol_demo import asegurar_planes_cotas
+
+            asegurar_planes_cotas(db, tenant.id)
             from app.services.seed_planta import asegurar_puestos_sin_bobina
 
             asegurar_puestos_sin_bobina(db, tenant.id)

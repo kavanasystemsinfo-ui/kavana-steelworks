@@ -118,6 +118,7 @@ def registrar_autocontrol(
     stock_item_id: uuid.UUID | None = None,
     mediciones: list[dict],
     notes: str | None = None,
+    momento=None,
 ) -> QualityRecord:
     """Orquesta el registro de un autocontrol (spec 04 §3.2.3)."""
     if tenant_id is None:
@@ -156,6 +157,8 @@ def registrar_autocontrol(
         overall_status=estado,
         notes=notes,
     )
+    if momento is not None:  # simulador de la demo: control hecho en un instante pasado
+        record.created_at = momento
     db.add(record)
     db.flush()
 
@@ -184,6 +187,7 @@ def registrar_autocontrol(
         operator_id=operator_id,
         action="quality_check",
         quantity=0,
+        timestamp=momento,
         metadata={
             "workstationId": workstation_id,
             "status": estado,
