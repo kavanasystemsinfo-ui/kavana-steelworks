@@ -5,6 +5,7 @@ import { estadoCola } from '../../lib/colaProduccion'
 import { navForRole, type Role } from '../../lib/roles'
 import { TOUR_DE_VISTA, TOUR_INICIAL, crearTours, tourDelOperario } from '../../lib/tours'
 import { useTour } from '../useTour'
+import { usePuestaAlDia } from './usePuestaAlDia'
 
 function currentRole(): Role | null {
   const payload = getJwtPayload()
@@ -26,6 +27,9 @@ export function Layout() {
   // Kg sin medir que impiden salir (null: el aviso no ofrece mandarlos a merma)
   const [kgSinMedir, setKgSinMedir] = useState<number | null>(null)
   const [confirmarMerma, setConfirmarMerma] = useState(false)
+  // Demo recién despertada: avisa mientras se registran las horas dormidas y, al terminar,
+  // vuelve a montar la pantalla para que cargue los datos completos (T-189)
+  const { poniendoAlDia, version } = usePuestaAlDia(Boolean(getJwtPayload()?.demo))
 
   // Tour guiado: uno por rol (y por pantalla en el operario y por pestaña en el supervisor).
   // Se abre solo la primera vez que un visitante de la demo entra con cada rol, y se repite
@@ -211,7 +215,17 @@ export function Layout() {
           </span>
         </div>
       )}
-      <main className="p-4">
+      {poniendoAlDia && (
+        <div
+          role="status"
+          className="border-b border-kavana-warn bg-kavana-surface px-4 py-2 text-sm text-kavana-warn"
+        >
+          Poniendo la planta al día: el servidor de la demo estaba en pausa y está registrando
+          la producción de las horas en que nadie miraba. Los datos se actualizan solos en unos
+          segundos.
+        </div>
+      )}
+      <main className="p-4" key={version}>
         <Outlet />
       </main>
       <tour.TourComponent {...tour.tourProps} />

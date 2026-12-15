@@ -53,8 +53,9 @@ async def lifespan(_app: FastAPI):
     """Arranca el simulador de la demo si está activado (ADR-021)."""
     tarea = None
     if settings.simulador_minutos > 0:
-        from app.services.simulador import bucle_simulador
+        from app.services.simulador import bucle_simulador, marcar_poniendo_al_dia
 
+        marcar_poniendo_al_dia(True)  # antes de servir la primera petición (T-189)
         tarea = asyncio.create_task(bucle_simulador(settings.simulador_minutos))
     yield
     if tarea is not None:

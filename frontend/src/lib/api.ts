@@ -839,6 +839,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  /** La demo se está poniendo al día tras despertar el servidor (T-189). */
+  getEstadoDemo(): Promise<{ poniendo_al_dia: boolean }> {
+    return request('/demo/estado')
+  },
+
   login(email: string, password: string): Promise<LoginResponse> {
     return request('/auth/login', {
       method: 'POST',
