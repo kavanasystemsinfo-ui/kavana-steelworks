@@ -178,12 +178,14 @@ def test_el_simulador_no_vincula_bobina_en_puestos_de_paso(db_session):
     assert all(ln.active_coil_id is None for ln in de_paso)
 
 
-def test_las_ordenes_nuevas_llevan_cientos_de_piezas_salvo_los_repasos(db_session):
+def test_las_ordenes_nuevas_llevan_cientos_de_piezas_salvo_los_repasos(db_session, monkeypatch):
     from app.services import simulador
     from app.services.seed_planta import PIEZAS_POR_PUESTO
     from app.services.simulador import _reponer_ordenes
 
     tenant = _demo(db_session)
+    # Se comprueba cómo es un repaso, no la suerte de que toque
+    monkeypatch.setattr(simulador, "PROB_REPASO", 0.5)
     # Sin órdenes activas: el simulador repone hasta el mínimo
     for o in db_session.scalars(select(Order).where(Order.tenant_id == tenant.id)):
         if o.estado == "active":
