@@ -128,7 +128,7 @@ def test_la_demo_marca_los_puestos_de_paso_y_les_suelta_la_bobina(db_session):
     }
     for code in PUESTOS_SIN_BOBINA:
         assert puestos[code] is False, code
-    for code in ("P-313", "P-K300", "L-3015"):
+    for code in ("PERF-PUN", "PERF-LAR", "PERF-TRA", "PRE-1", "PLE-1"):
         assert puestos[code] is True, code
     montadas = db_session.scalars(
         select(OrderLine)
@@ -148,7 +148,7 @@ def test_la_marca_no_pisa_lo_que_cambie_el_supervisor(db_session):
 
     tenant = _demo(db_session)
     rb = db_session.scalar(
-        select(Workstation).where(Workstation.tenant_id == tenant.id, Workstation.code == "RB-1")
+        select(Workstation).where(Workstation.tenant_id == tenant.id, Workstation.code == "ROB-1")
     )
     rb.consume_bobina = True  # el supervisor decide que su robot sí lleva bobina
     db_session.commit()
@@ -180,6 +180,7 @@ def test_el_simulador_no_vincula_bobina_en_puestos_de_paso(db_session):
 
 def test_las_ordenes_nuevas_llevan_cientos_de_piezas_salvo_los_repasos(db_session):
     from app.services import simulador
+    from app.services.seed_planta import PIEZAS_POR_PUESTO
     from app.services.simulador import _reponer_ordenes
 
     tenant = _demo(db_session)
@@ -191,7 +192,7 @@ def test_las_ordenes_nuevas_llevan_cientos_de_piezas_salvo_los_repasos(db_sessio
 
     rng = random.Random(3)
     acciones = []
-    for _ in range(8):  # varias tandas para que salga algún repaso
+    for _ in range(20):  # varias tandas para que salga algún repaso
         acciones += _reponer_ordenes(db_session, tenant.id, rng)
         for o in db_session.scalars(
             select(Order).where(Order.tenant_id == tenant.id, Order.estado == "active")
@@ -207,14 +208,17 @@ def test_las_ordenes_nuevas_llevan_cientos_de_piezas_salvo_los_repasos(db_sessio
     assert len(nuevas) >= 20, acciones
     repasos = [o for o in nuevas if simulador.MARCA_REPASO in o.notas]
     normales = [o for o in nuevas if simulador.MARCA_REPASO not in o.notas]
-    assert repasos, "con 40 órdenes debería salir algún repaso"
+    assert repasos, "con tantas órdenes debería salir algún repaso"
     for o in normales:
-        assert len(o.lines) > 1
-        assert {ln.total_quantity for ln in o.lines} == {o.lines[0].total_quantity}
-        assert 200 <= o.lines[0].total_quantity <= 600
+        lineas = sorted(o.lines, key=lambda x: x.linea_numero)
+        primero = lineas[0].workstation_id
+        assert {ln.total_quantity for ln in lineas} == {lineas[0].total_quantity}
+        minimo, maximo = PIEZAS_POR_PUESTO.get(primero, simulador.PIEZAS_ORDEN)
+        assert minimo <= lineas[0].total_quantity <= maximo
         # Solo el paso que transforma bobina lleva objetivo de material
-        con_objetivo = [ln for ln in o.lines if ln.target_material_qty]
-        assert [ln.linea_numero for ln in con_objetivo] == [1]
+        con_objetivo = [ln.linea_numero for ln in lineas if ln.target_material_qty]
+        assert con_objetivo == ([] if primero == "MON-1" else [1])
+    assert any(len(o.lines) > 1 for o in normales)  # puntales y largueros
     for o in repasos:
-        assert [ln.workstation_id for ln in o.lines] == ["RB-1"]
+        assert [ln.workstation_id for ln in o.lines] == ["ROB-1"]
         assert 20 <= o.lines[0].total_quantity <= 60

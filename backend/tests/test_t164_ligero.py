@@ -214,10 +214,11 @@ def _planta(db, tenant, n=6):
 
 def test_la_orden_nueva_va_al_puesto_libre(db_session, tenant):
     """Reparte el trabajo: de las plantillas elige la que menos puestos ocupados pisa."""
-    _planta(db_session, tenant)
-    for i in range(1, 6):
+    libre = ORDENES_ACTIVAS_MIN
+    _planta(db_session, tenant, n=libre)
+    for i in range(1, libre + 1):
         _demo_orden(db_session, tenant, f"PL-{i}", "completed", [f"P{i}"])
-    for i in range(1, ORDENES_ACTIVAS_MIN):  # ocupan P1..P4; falta una
+    for i in range(1, libre):  # ocupan todos menos el último; falta una orden
         _demo_orden(db_session, tenant, f"AC-{i}", "active", [f"P{i}"])
     simulador._plantillas_cache.clear()
 
@@ -228,7 +229,7 @@ def test_la_orden_nueva_va_al_puesto_libre(db_session, tenant):
         select(Order).where(Order.tenant_id == tenant.id, Order.notas.like("Orden generada%"))
     )
     lineas = db_session.scalars(select(OrderLine).where(OrderLine.order_id == nueva.id)).all()
-    assert [ln.workstation_id for ln in lineas] == ["P5"]
+    assert [ln.workstation_id for ln in lineas] == [f"P{libre}"]
 
 
 def test_con_ordenes_de_sobra_solo_cuenta_y_no_lee_plantillas(db_session, tenant):

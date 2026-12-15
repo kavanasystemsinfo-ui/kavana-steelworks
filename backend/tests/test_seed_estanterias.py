@@ -137,7 +137,8 @@ def test_idempotente(db_session):
     assert primero["created"] is True
     assert segundo["created"] is False
     assert db_session.scalar(select(Product)) is not None
-    assert db_session.query(Product).count() == 12
+    # Los 12 de la planta anterior (desactivados) y los 4 de la actual
+    assert db_session.query(Product).count() == 16
     boms_1 = db_session.query(ProductComponent).count()
     assert boms_1 >= 30
     # Sin duplicados de bobina
@@ -156,7 +157,7 @@ def test_seed_demo_y_estanterias_encadenados(db_session):
 
     tenants = db_session.query(Tenant).filter(Tenant.slug == "demo").all()
     assert len(tenants) == 1
-    assert db_session.query(Product).count() == 12
+    assert db_session.query(Product).count() == 16
 
 
 def test_rename_con_slug_legacy_de_produccion(db_session):

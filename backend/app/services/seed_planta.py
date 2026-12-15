@@ -15,20 +15,25 @@ from app.models import User, Workstation, WorkstationGroup
 
 # (código, nombre, grupo, color, coste/hora, método de registro, piezas/hora nominal)
 PUESTOS_PLANTA = [
-    ("P-313", "Perfiladora 313 (travesaños)", "Perfilado", "#2980b9", "50", "quantity", "150"),
-    ("P-K300", "Perfiladora K300 (puntales y pilares)", "Perfilado", "#3498db", "52",
-     "quantity", "120"),
-    ("L-3015", "Láser 3015", "Corte", "#f39c12", "48", "quantity", "60"),
-    ("PU-80", "Punzonadora PU-80", "Punzonado", "#8e44ad", "46", "quantity", "40"),
-    ("PL-220", "Plegadora PL-220", "Doblado", "#2c3e50", "47", "quantity", "30"),
-    ("RB-1", "Robot de soldadura", "Soldadura", "#e74c3c", "42", "timer", "25"),
-    ("AR-1", "Estación de armado", "Ensamble", "#1abc9c", "36", "quantity", "12"),
-    ("ES-2", "Esmeriladora E-2", "Terminación", "#16a085", "34", "quantity", "20"),
+    ("PERF-PUN", "Perfiladora de puntales", "Perfilado", "#2980b9", "52", "quantity", "50"),
+    ("PERF-LAR", "Perfiladora de largueros", "Perfilado", "#3498db", "54", "quantity", "70"),
+    ("PERF-TRA", "Perfiladora de travesaños", "Perfilado", "#5dade2", "48", "quantity", "200"),
+    ("PRE-1", "Prensa de estampación", "Estampación", "#8e44ad", "46", "quantity", "600"),
+    ("PLE-1", "Plegadora de estantes", "Doblado", "#2c3e50", "47", "quantity", "60"),
+    ("ROB-1", "Robot de soldadura de largueros", "Soldadura", "#e74c3c", "42", "timer", "70"),
+    ("MON-1", "Montaje de bastidores", "Montaje", "#1abc9c", "36", "quantity", "12"),
+    ("PIN-1", "Pintura epoxi en polvo", "Pintura", "#27ae60", "44", "quantity", "150"),
 ]
 
 # Puestos que trabajan las piezas del paso anterior: no vinculan bobina (T-187).
-# Solo el corte (L-3015) y el perfilado (P-313, P-K300) transforman la bobina.
-PUESTOS_SIN_BOBINA = ("PU-80", "PL-220", "RB-1", "AR-1", "ES-2")
+# Solo las perfiladoras, la prensa y la plegadora transforman la bobina.
+PUESTOS_SIN_BOBINA = ("ROB-1", "MON-1", "PIN-1")
+
+# Puestos sin bobina que tienen órdenes propias (monta bastidores con piezas de almacén)
+PUESTOS_ENTRADA_SIN_BOBINA = ("MON-1",)
+
+# Piezas por orden según el primer puesto, cuando no son las de siempre
+PIEZAS_POR_PUESTO = {"PERF-TRA": (400, 900), "PRE-1": (500, 900), "MON-1": (40, 120)}
 
 # Puestos de siembras anteriores: se desactivan, no se borran
 PUESTOS_ANTIGUOS = (
@@ -36,18 +41,19 @@ PUESTOS_ANTIGUOS = (
     "PERF-1", "PERF-2", "LASER-1", "PLEG-1", "SOLD-1", "ESME-1",
     "PERF-313", "PERF-K300", "LASER-3015", "PUNZ-80", "PLEG-220", "ROBOT-1", "ARMA-1", "ESME-2",
     "LINEA-1", "LINEA-2", "LINEA-3",
+    "P-313", "P-K300", "L-3015", "PU-80", "PL-220", "RB-1", "AR-1", "ES-2",
 )
 
 # Mañana (A, 06-14), tarde (B, 14-22) y noche (C, 22-06) de cada puesto
 OPERARIOS = {
-    "P-313": ("Juan Hernández Aguilar", "Antonio Ruiz Ferrer", "Manuel Soler Iglesias"),
-    "P-K300": ("Francisco Navarro Gil", "José Luis Moreno Prats", "Pedro Cano Valero"),
-    "L-3015": ("Javier Ortega Molina", "Miguel Ángel Serrano Pons", "Rafael Domínguez Lara"),
-    "PU-80": ("David Castillo Ramos", "Carlos Jiménez Sanz", "Sergio Marín Blasco"),
-    "PL-220": ("Alberto Vidal Climent", "Fernando Gómez Olmos", "Raúl Peña Escrivá"),
-    "RB-1": ("Pablo Herrero Cuesta", "Jorge Alonso Beltrán", "Andrés Medina Soria"),
-    "AR-1": ("Luis Romero Giner", "Enrique Torres Millán", "Ismael Vega Cortés"),
-    "ES-2": ("Vicente Campos Roca", "Alejandro Gallego Ibáñez", "Óscar Santos Mora"),
+    "PERF-PUN": ("Juan Hernández Aguilar", "Antonio Ruiz Ferrer", "Manuel Soler Iglesias"),
+    "PERF-LAR": ("Francisco Navarro Gil", "José Luis Moreno Prats", "Pedro Cano Valero"),
+    "PERF-TRA": ("Javier Ortega Molina", "Miguel Ángel Serrano Pons", "Rafael Domínguez Lara"),
+    "PRE-1": ("David Castillo Ramos", "Carlos Jiménez Sanz", "Sergio Marín Blasco"),
+    "PLE-1": ("Alberto Vidal Climent", "Fernando Gómez Olmos", "Raúl Peña Escrivá"),
+    "ROB-1": ("Pablo Herrero Cuesta", "Jorge Alonso Beltrán", "Andrés Medina Soria"),
+    "MON-1": ("Luis Romero Giner", "Enrique Torres Millán", "Ismael Vega Cortés"),
+    "PIN-1": ("Vicente Campos Roca", "Alejandro Gallego Ibáñez", "Óscar Santos Mora"),
 }
 
 # La cuenta del botón "Operario" de la demo es ya un operario real de la plantilla
@@ -103,7 +109,8 @@ def operario_de(
 
 
 def asegurar_planta_realista(db: Session, tenant_id) -> dict:
-    """Crea los 8 puestos y los 24 operarios, y desactiva los puestos antiguos."""
+    """Crea los 8 puestos, los 24 operarios y el catálogo, y desactiva los puestos
+    antiguos."""
     from app.services.auth import hash_password
 
     cambios = {"puestos": 0, "operarios": 0, "desactivados": 0}
@@ -174,6 +181,10 @@ def asegurar_planta_realista(db: Session, tenant_id) -> dict:
     db.flush()
     cambios["ordenes_cerradas"] = _cerrar_ordenes_de_puestos_antiguos(db, tenant_id)
     cambios["bobinas_reubicadas"] = _reubicar_bobinas_de_puestos_antiguos(db, tenant_id)
+    # El catálogo va después de soltar las bobinas de las órdenes antiguas
+    from app.services.seed_catalogo_planta import asegurar_catalogo_planta
+
+    asegurar_catalogo_planta(db, tenant_id)
     return cambios
 
 
@@ -289,16 +300,26 @@ def asegurar_puestos_sin_bobina(db: Session, tenant_id) -> int:
     return soltadas
 
 
-# Recetas que recorren los 8 puestos (como RECETAS_FLUJO, con los puestos nuevos)
+# Plantillas de orden de la planta (como RECETAS_FLUJO). Cada pieza sigue su recorrido:
+# puntal (perfiladora y pintura; el de carga ligera va galvanizado), larguero
+# (perfiladora, robot y pintura), travesaños, pies, estantes y montaje de bastidores.
 RECETAS_PLANTA = [
-    ("OP-EST-2811", "Metálicas del Sur S.A.", "EST-PORTICO", "MONTANTE-P50",
-     "FLEJE-D265-18", "3.0", "80", ["P-313", "PU-80", "PL-220", "AR-1"]),
-    ("OP-EST-2812", "Almacenes Rodrigo e Hijos S.A.", "EST-TITAN", "LARGUERO-E27",
-     "FLEJE-D265-18", "2.7", "60", ["P-K300", "PL-220", "RB-1", "ES-2"]),
-    ("OP-EST-2813", "Distribuciones Valencianas S.L.", "EST-VOLADIZO", "COLUMNA-CNT",
-     "PERFIL-U100", "4.0", "40", ["L-3015", "RB-1", "ES-2", "AR-1"]),
-    ("OP-EST-2814", "Logística y Montajes del Mediterráneo S.L.", "EST-ALTILLO", "VIGA-SIGMA",
-     "ACERO-S355", "2.7", "12", ["L-3015", "PU-80", "PL-220", "RB-1"]),
+    ("OP-EST-2901", "Metálicas del Sur S.A.", "MOD-PALET", "PUN-80",
+     "FL-PUN-20", "3.0", "400", ["PERF-PUN", "PIN-1"]),
+    ("OP-EST-2902", "Almacenes Rodrigo e Hijos S.A.", "LAR-120", "LAR-120",
+     "FL-LAR-15", "2.7", "420", ["PERF-LAR", "ROB-1", "PIN-1"]),
+    ("OP-EST-2903", "Distribuciones Valencianas S.L.", "BAS-1100", "TRA-H",
+     "FL-TRA-15", "1.0", "800", ["PERF-TRA"]),
+    ("OP-EST-2904", "Suministros Industriales del Levante S.A.", "BAS-1100", "TRA-D",
+     "FL-TRA-15", "1.25", "700", ["PERF-TRA"]),
+    ("OP-EST-2905", "Logística y Montajes del Mediterráneo S.L.", "BAS-1100", "PIE-B",
+     "FL-PIE-30", "0.2", "600", ["PRE-1"]),
+    ("OP-EST-2906", "Ferretería del Este S.L.", "MOD-LIGERO", "EST-1000",
+     "CH-EST-08", "1.08", "300", ["PLE-1"]),
+    ("OP-EST-2907", "Metálicas del Sur S.A.", "MOD-LIGERO", "PUN-50",
+     "FL-PUN-15", "2.0", "320", ["PERF-PUN"]),
+    ("OP-EST-2908", "Almacenes Rodrigo e Hijos S.A.", "MOD-PALET", "BAS-1100",
+     "KIT-TORN", None, "80", ["MON-1"]),
 ]
 
 

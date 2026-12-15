@@ -42,8 +42,8 @@ def test_ocho_puestos_activos_y_los_antiguos_desactivados(db_session):
     activos = {c for c, w in puestos.items() if w.is_active}
     assert activos == {p[0] for p in PUESTOS_PLANTA}
     assert len(activos) == 8
-    assert puestos["P-313"].name.startswith("Perfiladora 313")
-    assert puestos["PL-220"].name == "Plegadora PL-220"
+    assert puestos["PERF-PUN"].name == "Perfiladora de puntales"
+    assert puestos["ROB-1"].name == "Robot de soldadura de largueros"
     for code in PUESTOS_ANTIGUOS:
         if code in puestos:
             assert puestos[code].is_active is False  # se desactivan, nunca se borran
@@ -107,7 +107,7 @@ def test_la_planta_nueva_recibe_la_semana_de_historia_con_nombres_reales(db_sess
         .join(User, User.id == ProductionLog.operator_id)
         .where(ProductionLog.tenant_id == tenant.id)
     ).all()
-    assert {p for p, _ in filas} >= {"P-313", "L-3015", "RB-1"}
+    assert {p for p, _ in filas} >= {"PERF-PUN", "PERF-LAR", "MON-1"}
     assert not any("Demo" in n for _, n in filas)
     # una segunda llamada seguida no repite la historia
     assert simulador.rellenar_hueco(db_session, ahora, random.Random(5))["pasos"] == 0

@@ -65,6 +65,76 @@ COTAS_DEMO: dict[str, list[tuple]] = {
         ("Soldadura de la base", "visual", None, None, None, True, "RB-1"),
         ("Acabado superficial", "visual", None, None, None, False, "ES-2"),
     ],
+    # Planta de estanterías (T-192): cotas de la hoja validada el 15-12
+    "PUN-80": [
+        ("Le · largo total", "numeric", "Cinta metrica", "3000", "2", True, FORMA),
+        ("A · frente", "numeric", "Calibre", "80", "0.5", True, FORMA),
+        ("B · lateral", "numeric", "Calibre", "70", "0.5", True, FORMA),
+        ("C · aleta", "numeric", "Calibre", "22", "0.3", True, FORMA),
+        ("D · paso de taladros", "numeric", "Calibre", "50", "0.2", True, FORMA),
+        ("Espesor", "numeric", "Micrometro", "2", "0.1", True, FORMA),
+        ("Ancho de fleje", "numeric", "Calibre", "300", "0.5", True, FORMA),
+        ("Flecha (rectitud)", "numeric", "Regla y galga", "0", "3", True, FORMA),
+        ("Fisuras / rebaba", "visual", None, None, None, True, FORMA),
+        ("Espesor de pintura", "numeric", "Medidor de capa", "70", "15", False, "PIN-1"),
+        ("Adherencia de pintura", "pass_fail", "Cuadriculado", None, None, False, "PIN-1"),
+    ],
+    "PUN-50": [
+        ("Le · largo total", "numeric", "Cinta metrica", "2000", "2", True, FORMA),
+        ("A · frente", "numeric", "Calibre", "50", "0.5", True, FORMA),
+        ("B · lateral", "numeric", "Calibre", "30", "0.5", True, FORMA),
+        ("C · aleta", "numeric", "Calibre", "15", "0.3", True, FORMA),
+        ("D · paso de taladros", "numeric", "Calibre", "50", "0.2", True, FORMA),
+        ("Espesor", "numeric", "Micrometro", "1.5", "0.1", True, FORMA),
+        ("Fisuras / rebaba", "visual", None, None, None, True, FORMA),
+    ],
+    "LAR-120": [
+        ("Le · largo total", "numeric", "Cinta metrica", "2700", "1.5", True, FORMA),
+        ("A · alto del cajón", "numeric", "Calibre", "120", "0.5", True, FORMA),
+        ("B · ancho del cajón", "numeric", "Calibre", "50", "0.5", True, FORMA),
+        ("Cierre del cajón", "visual", None, None, None, True, FORMA),
+        ("Espesor", "numeric", "Micrometro", "1.5", "0.1", True, FORMA),
+        ("Ancho de fleje", "numeric", "Calibre", "360", "0.5", True, FORMA),
+        ("Fisuras / rebaba", "visual", None, None, None, True, FORMA),
+        ("Le · entre ejes de conectores", "numeric", "Cinta metrica", "2700", "2", True, "ROB-1"),
+        ("Escuadra del conector", "numeric", "Goniometro", "90", "0.5", True, "ROB-1"),
+        ("Cordón de soldadura", "visual", None, None, None, True, "ROB-1"),
+        ("Enganche en puntal patrón", "pass_fail", "Puntal patron", None, None, True, "ROB-1"),
+        ("Espesor de pintura", "numeric", "Medidor de capa", "70", "15", False, "PIN-1"),
+    ],
+    "TRA-H": [
+        ("Le · largo total", "numeric", "Cinta metrica", "1000", "1", True, FORMA),
+        ("A · alma", "numeric", "Calibre", "50", "0.5", True, FORMA),
+        ("B · ala", "numeric", "Calibre", "25", "0.5", True, FORMA),
+        ("D · entre taladros extremos", "numeric", "Calibre", "970", "0.5", True, FORMA),
+        ("Espesor", "numeric", "Micrometro", "1.5", "0.1", True, FORMA),
+    ],
+    "TRA-D": [
+        ("Le · largo total", "numeric", "Cinta metrica", "1250", "1", True, FORMA),
+        ("D · entre taladros extremos", "numeric", "Calibre", "1220", "0.5", True, FORMA),
+        ("Espesor", "numeric", "Micrometro", "1.5", "0.1", True, FORMA),
+    ],
+    "PIE-B": [
+        ("Le · largo", "numeric", "Calibre", "200", "0.5", True, FORMA),
+        ("A · ancho", "numeric", "Calibre", "150", "0.5", True, FORMA),
+        ("Ø taladro de anclaje", "numeric", "Calibre", "14", "0.2", True, FORMA),
+        ("Espesor", "numeric", "Micrometro", "3", "0.15", True, FORMA),
+        ("Ángulo de plegado", "numeric", "Goniometro", "90", "1", True, FORMA),
+    ],
+    "BAS-1100": [
+        ("Fondo exterior", "numeric", "Cinta metrica", "1100", "2", True, "MON-1"),
+        ("Altura", "numeric", "Cinta metrica", "3000", "2", True, "MON-1"),
+        ("Diferencia de diagonales", "numeric", "Cinta metrica", "0", "3", True, "MON-1"),
+        ("Par de apriete", "pass_fail", "Llave dinamometrica", None, None, True, "MON-1"),
+    ],
+    "EST-1000": [
+        ("Longitud", "numeric", "Cinta metrica", "1000", "1", True, FORMA),
+        ("Fondo", "numeric", "Cinta metrica", "500", "1", True, FORMA),
+        ("Altura del faldón", "numeric", "Calibre", "40", "0.5", True, FORMA),
+        ("Diferencia de diagonales", "numeric", "Cinta metrica", "0", "2", True, FORMA),
+        ("Espesor", "numeric", "Micrometro", "0.8", "0.05", True, FORMA),
+        ("Planitud", "pass_fail", "Regla", None, None, False, FORMA),
+    ],
 }
 
 # Lo que ya traían los planes de la demo: también lo mide el puesto que forma la pieza,
@@ -88,6 +158,7 @@ RESOLUCION = {
     "Cinta metrica": Decimal("1"),
     "Micrometro": Decimal("0.01"),
     "Goniometro": Decimal("0.5"),
+    "Medidor de capa": Decimal("1"),
 }
 RESOLUCION_DEFECTO = Decimal("0.1")  # calibre
 
@@ -192,6 +263,8 @@ def mediciones(
         valor = (Decimal(str(float(nominal) + desvio)) / paso).quantize(Decimal("1")) * paso
         if c.name != fuera:  # el redondeo no puede sacar de tolerancia una medida buena
             valor = max(min(valor, nominal + Decimal(str(tol))), nominal - Decimal(str(tol)))
+        if nominal == 0:  # flecha o diferencia de diagonales: nunca negativa
+            valor = abs(valor)
         resultado.append({"check_name": c.name, "value_entered": float(valor)})
     return resultado, fuera
 

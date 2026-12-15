@@ -338,7 +338,9 @@ def test_el_relleno_no_produce_con_bobinas_que_aun_no_habian_llegado(db_session)
             select(func.min(MaterialTransaction.created_at)).where(
                 MaterialTransaction.stock_item_id == bobina.id,
                 MaterialTransaction.motivo.contains("Bobina vinculada"),
-                MaterialTransaction.created_at >= base - timedelta(minutes=5),
+                # El vínculo va 1 min antes de la primera pieza, que puede caer
+                # en base - 5 min: el margen tiene que ser mayor
+                MaterialTransaction.created_at >= base - timedelta(minutes=10),
             )
         )
         if primer_vinculo is not None:
