@@ -302,3 +302,31 @@ def test_la_alerta_de_stock_bajo_se_lee_con_cantidades_redondeadas():
     assert _cant(418.341) == "418"
     assert _cant(12500) == "12.500"
     assert _cant(0) == "0"
+
+
+def test_la_prevision_no_proyecta_un_puesto_rapido_que_acaba_su_orden(db_session, tenant, user):
+    """Regresión 15-12 (T-190): la previsión llevaba el ritmo de toda la planta al cierre.
+    Una perfiladora rápida a la que le quedaban 20 piezas inflaba el ritmo y el panel
+    preveía el 100 % del plan con la planta muy por debajo."""
+    _puesto(db_session, tenant, "PERF-1", ritmo=150)
+    _puesto(db_session, tenant, "SOLD-1", ritmo=50)
+    order = make_order(db_session, tenant)
+    rapida = make_order_line(db_session, order, workstation="PERF-1", total_quantity=300)
+    rapida.estado = "in_progress"
+    rapida.produced_quantity = 280  # le faltan 20
+    lenta = make_order_line(
+        db_session, order, workstation="SOLD-1", total_quantity=1000, linea_numero=2
+    )
+    lenta.estado = "in_progress"
+    lenta.produced_quantity = 40
+    db_session.commit()
+    _produce(db_session, tenant, user, order, rapida, AHORA - timedelta(minutes=30), 280)
+    _produce(db_session, tenant, user, order, lenta, AHORA - timedelta(minutes=30), 40)
+
+    r = resumen_turno(db_session, tenant.id, AHORA)
+
+    # PERF-1: 280 + las 20 que le faltan. SOLD-1: 40 + 40 pz/h × 4 h = 200.
+    # Con el ritmo de toda la planta (320 pz/h) saldrían 320 + 1.280, recortado al plan.
+    assert r["piezas"] == 320
+    assert r["prevision_cierre"] == 300 + 200
+    assert r["prevision_cierre"] < r["plan_turno"]

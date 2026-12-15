@@ -53,3 +53,7 @@ con el rol Supervisor, contrastado con la base de producción (Neon, proyecto
 ## T-189: el primer visitante veía la planta vacía (15-12)
 
 Al despertar la máquina, la API responde en unos 4 s, pero el simulador tarda unos 40 s en registrar las horas en que estuvo dormida (relleno). El primer visitante cargaba el panel antes y veía el turno a 0. Ahora el proceso marca `poniendo_al_dia` antes de servir la primera petición y lo quita al acabar el primer relleno, limpiando la caché de paneles. `GET /api/v1/demo/estado` lo expone (sin auth ni BD); el Layout de la demo avisa con una franja y, al terminar, vuelve a montar la pantalla para que cargue los datos completos.
+
+## T-190: la previsión de cierre decía 100 % con la planta muy por debajo (15-12)
+
+La previsión proyectaba al cierre el ritmo de toda la planta en la última hora y luego la recortaba al plan. Las perfiladoras rápidas (P-313 a 150 pz/h, P-K300 a 120 pz/h) inflaban ese ritmo aunque les quedaran pocas piezas de su orden: 402 piezas + 6,3 h a unas 250 pz/h daban 1.970, recortado a 1.407 = 100 %, mientras el panel decía «muy por debajo» (402 de 776 a esa hora). Ahora cada puesto proyecta su propio ritmo de la última hora sin pasar de lo que le falta a su orden, y se suma.
