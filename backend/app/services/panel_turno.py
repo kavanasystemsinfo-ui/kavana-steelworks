@@ -8,8 +8,10 @@ Todo sale de datos que el sistema registra, nunca de supuestos:
   de verdad (lo que ya ha hecho en el turno + lo que le falta a su orden), repartido
   de forma lineal. Un puesto con una orden de 80 piezas no planifica 8 h a ritmo
   nominal;
-- previsión de cierre: piezas actuales + ritmo de la última hora × lo que
-  queda de turno, sin pasar del plan (no se pueden hacer piezas que no hay);
+- previsión de cierre: por puesto, lo hecho + su ritmo de la última hora × lo que
+  queda de turno, sin pasar de lo que le falta a su orden; sumado y sin pasar del
+  plan. Con el ritmo de toda la planta, un puesto rápido a punto de acabar su orden
+  hacía prever el 100 % con la planta muy por debajo (T-190);
 - paradas: incidencias del turno (abiertas, contando hasta ahora; cerradas,
   con su tiempo de parada declarado);
 - chatarra: kg de los eventos `scrap` frente a los kg consumidos.
@@ -145,7 +147,6 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
     )
     logs = db.execute(logs_query).all()
     piezas = 0.0
-    piezas_ultima_hora = 0.0
     kg_consumidos = 0.0
     kg_chatarra = 0.0
     tramos = [0.0] * (int(transcurrido // TRAMO_SERIE_MIN) + 1)
@@ -161,6 +162,7 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
         else {}
     )
     piezas_puesto: dict[str, float] = {}
+    ultima_hora_puesto: dict[str, float] = {}
     for log in logs:
         cantidad = float(log.quantity or 0)
         if log.action == "scrap":
@@ -171,7 +173,8 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
         if code:
             piezas_puesto[code] = piezas_puesto.get(code, 0.0) + cantidad
         if _minutos(log.timestamp, ahora) <= 60:
-            piezas_ultima_hora += cantidad
+            if code:
+                ultima_hora_puesto[code] = ultima_hora_puesto.get(code, 0.0) + cantidad
         if log.consumo_tipo == "kg":
             kg_consumidos += float(log.consumo_cantidad or 0)
         indice = min(int(_minutos(inicio, log.timestamp) // TRAMO_SERIE_MIN), len(tramos) - 1)
@@ -211,6 +214,10 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
     paradas_operario = paradas_abiertas_por_puesto(db, tenant_id)
 
     puestos = []
+    # Previsión: lo que no se puede atribuir a un puesto del monitor cuenta tal cual
+    prevision_f = piezas - sum(
+        v for c, v in piezas_puesto.items() if c in {p["code"] for p in monitor}
+    )
     plan_hora = 0.0  # ritmo nominal sumado de los puestos que tienen trabajo
     plan_turno_f = 0.0
     plan_ahora_f = 0.0
@@ -245,16 +252,18 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
             )
         if estado == "en_marcha" and minutos is not None and minutos > SIN_REGISTRAR_MIN:
             estado = "sin_registrar"
+        # Trabajo real del puesto en el turno: lo que ya ha hecho + lo que le falta a su
+        # orden. Un puesto "preparado" espera piezas del paso anterior: su orden no suma.
+        hechas = piezas_puesto.get(p["code"], 0.0)
+        falta = (
+            max(orden["objetivo"] - orden["piezas"], 0.0)
+            if orden and p["estado"] != "pendiente"
+            else 0.0
+        )
+        ritmo_puesto = ultima_hora_puesto.get(p["code"], 0.0) / max(min(transcurrido, 60), 1) * 60
+        prevision_f += hechas + min(ritmo_puesto * restante / 60, falta)
         r = ritmo(p["code"])
         if r:
-            # Trabajo real del puesto en el turno: lo que ya ha hecho + lo que le falta a su
-            # orden. Un puesto "preparado" espera piezas del paso anterior: su orden no suma.
-            hechas = piezas_puesto.get(p["code"], 0.0)
-            falta = (
-                max(orden["objetivo"] - orden["piezas"], 0.0)
-                if orden and p["estado"] != "pendiente"
-                else 0.0
-            )
             plan_puesto = min(r * DURACION_TURNO_MIN / 60, hechas + falta)
             if plan_puesto > 0:
                 plan_hora += r
@@ -294,10 +303,8 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
         plan_ahora = round(plan_ahora_f)
     else:
         plan_turno = plan_ahora = None
-    ritmo_reciente = piezas_ultima_hora / min(transcurrido, 60) * 60 if transcurrido >= 30 else None
-    prevision = (
-        round(piezas + ritmo_reciente * restante / 60) if ritmo_reciente is not None else None
-    )
+    # Con menos de 30 min de turno el ritmo de la última hora no dice nada todavía
+    prevision = round(prevision_f) if transcurrido >= 30 else None
     if prevision is not None and plan_turno is not None:
         # No se cierra el turno con más piezas de las que tienen las órdenes
         prevision = max(min(prevision, plan_turno), round(piezas))
