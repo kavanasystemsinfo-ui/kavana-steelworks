@@ -185,3 +185,50 @@ def test_pintura_para_en_el_cambio_de_color_y_queda_registrado(db_session):
     paradas = db_session.scalars(select(Parada).where(Parada.puesto == "PIN-1")).all()
     assert len(paradas) == 1
     assert paradas[0].fin.replace(tzinfo=None) == fin.astimezone(UTC).replace(tzinfo=None)
+
+
+def test_el_puntal_de_80_tambien_sale_aunque_pintura_este_ocupada(db_session):
+    """Su segundo paso es pintura, casi siempre con trabajo: antes ganaba siempre el
+    puntal de 50 y el de 80, el producto principal, no se fabricaba nunca."""
+    tenant = _demo(db_session)
+    rng = random.Random(2)
+
+    def activas():
+        return db_session.scalars(
+            select(Order).where(Order.tenant_id == tenant.id, Order.estado == "active")
+        ).all()
+
+    for o in activas():
+        o.estado = "cancelled"
+    db_session.commit()
+    # En producción las órdenes terminadas se copian como plantillas: muchas de una
+    # pieza no deben dejar a la otra sin turno
+    plantilla_50 = db_session.scalar(
+        select(OrderLine).join(Order).where(Order.numero == "OP-EST-2907")
+    )
+    for n in range(30):
+        copia = Order(
+            tenant_id=tenant.id, numero=f"COPIA-{n}", estado="completed", cliente="ACME",
+            notas="Orden generada por el simulador (demo).",
+        )
+        db_session.add(copia)
+        db_session.flush()
+        db_session.add(OrderLine(
+            order_id=copia.id, linea_numero=1, workstation_id=plantilla_50.workstation_id,
+            modelo_id=plantilla_50.modelo_id, material_id=plantilla_50.material_id,
+            total_quantity=200, produced_quantity=200, estado="completed",
+        ))
+    db_session.commit()
+    simulador._plantillas_cache.clear()
+    nuevas = []
+    for _ in range(20):
+        simulador._reponer_ordenes(db_session, tenant.id, rng)
+        # Pintura sigue ocupada (órdenes de larguero); solo se libera la perfiladora
+        for o in activas():
+            if any(ln.workstation_id == "PERF-PUN" for ln in o.lines):
+                nuevas.append(tuple(ln.workstation_id for ln in o.lines))
+                o.estado = "cancelled"
+        db_session.commit()
+
+    assert nuevas.count(("PERF-PUN", "PIN-1")) >= 5, nuevas
+    assert nuevas.count(("PERF-PUN",)) >= 5, nuevas

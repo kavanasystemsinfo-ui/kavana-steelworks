@@ -102,6 +102,8 @@ logger = logging.getLogger(__name__)
 PLANTILLAS_TTL_S = 3600
 # tenant_id -> (instante, n_plantillas, {order_id: frozenset(puestos)})
 _plantillas_cache: dict = {}
+# order_id -> {(puesto, modelo)}: qué se fabrica, para repartir por producto
+_receta_plantilla: dict = {}
 
 
 def _condicion_plantilla(tenant_id):
@@ -124,14 +126,17 @@ def _estructura_plantillas(db: Session, tenant_id) -> dict:
     if hit and hit[1] == n_plantillas and ahora - hit[0] < PLANTILLAS_TTL_S:
         return hit[2]
     filas = db.execute(
-        select(Order.id, OrderLine.workstation_id)
+        select(Order.id, OrderLine.workstation_id, OrderLine.modelo_id)
         .join(OrderLine, OrderLine.order_id == Order.id)
         .where(*_condicion_plantilla(tenant_id))
         .order_by(Order.created_at.asc(), Order.id)
     ).all()
     puestos: dict = {}
-    for order_id, puesto in filas:
+    recetas: dict = {}
+    for order_id, puesto, modelo_id in filas:
         puestos.setdefault(order_id, set()).add(puesto)
+        recetas.setdefault(order_id, set()).add((puesto, modelo_id))
+    _receta_plantilla.update({oid: frozenset(r) for oid, r in recetas.items()})
     estructura = {oid: frozenset(ws) for oid, ws in puestos.items()}
     _plantillas_cache[tenant_id] = (ahora, n_plantillas, estructura)
     return estructura
@@ -223,9 +228,18 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
         candidatas = {
             oid: ws for oid, ws in plantillas.items() if ws & cabeceras_libres
         } or plantillas
-        pisados = {oid: len(ws & ocupados) for oid, ws in candidatas.items()}
+        # Los pasos posteriores (soldar, pintar) hacen cola y no cuentan: si contaran,
+        # una pieza que acaba en pintura no saldría nunca (el puntal de 80, T-192)
+        de_paso = sin_bobina - set(PUESTOS_ENTRADA_SIN_BOBINA)
+        pisados = {oid: len((ws & ocupados) - de_paso) for oid, ws in candidatas.items()}
         minimo = min(pisados.values())
-        elegida = rng.choice([oid for oid, n in pisados.items() if n == minimo])
+        # Primero se sortea qué fabricar y luego la plantilla: si no, la pieza con más
+        # órdenes terminadas copiadas acaba dejando sin turno a las demás
+        por_receta: dict = {}
+        for oid, n in pisados.items():
+            if n == minimo:
+                por_receta.setdefault(_receta_plantilla.get(oid), []).append(oid)
+        elegida = rng.choice(rng.choice(list(por_receta.values())))
         plantilla = db.scalar(
             select(Order).where(Order.id == elegida).options(selectinload(Order.lines))
         )
