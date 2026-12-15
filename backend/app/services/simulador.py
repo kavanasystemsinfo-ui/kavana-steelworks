@@ -47,9 +47,21 @@ from decimal import ROUND_DOWN, Decimal
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Order, OrderLine, ProductionLog, StockItem, User, Workstation
+from app.models import (
+    Order,
+    OrderLine,
+    Parada,
+    ProductionLog,
+    StockItem,
+    User,
+    Workstation,
+)
 from app.services import cache
-from app.services.seed_planta import operario_de
+from app.services.seed_planta import (
+    PIEZAS_POR_PUESTO,
+    PUESTOS_ENTRADA_SIN_BOBINA,
+    operario_de,
+)
 from app.services.shifts import en_horario_laboral
 
 MINUTOS_POR_PIEZA = Decimal("3")
@@ -58,9 +70,9 @@ MINUTOS_POR_PIEZA = Decimal("3")
 PIEZAS_ORDEN = (200, 600)
 PIEZAS_REPASO = (20, 60)
 PROB_REPASO = 0.12
-PUESTO_REPASO = "RB-1"
+PUESTO_REPASO = "ROB-1"
 MARCA_REPASO = "repaso"
-ORDENES_ACTIVAS_MIN = 5  # suficientes para que la mayoría de los puestos tengan trabajo
+ORDENES_ACTIVAS_MIN = 7
 # En planta, en cuanto el corte o una perfiladora acaban su orden se les lanza la
 # siguiente: no esperan a que salga otra orden entera por expedición (T-188). El tope
 # evita acumular órdenes sin fin delante del cuello de botella.
@@ -160,7 +172,10 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
                 select(Workstation.code).where(
                     Workstation.tenant_id == tenant_id,
                     Workstation.is_active.is_(True),
-                    Workstation.consume_bobina.is_(True),
+                    or_(
+                        Workstation.consume_bobina.is_(True),
+                        Workstation.code.in_(PUESTOS_ENTRADA_SIN_BOBINA),
+                    ),
                     Workstation.code.not_in(pendientes),
                 )
             )
@@ -226,10 +241,21 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
             not para_cabecera and PUESTO_REPASO in activos and rng.random() < PROB_REPASO
         )
         if repaso:
+            # El repaso sale de una plantilla que pase por el puesto de repaso
+            con_repaso = [oid for oid, ws in plantillas.items() if PUESTO_REPASO in ws]
+            origen = plantilla
+            if PUESTO_REPASO not in plantillas[elegida] and con_repaso:
+                origen = db.scalar(
+                    select(Order)
+                    .where(Order.id == con_repaso[0])
+                    .options(selectinload(Order.lines))
+                )
             base = next(
-                (ln for ln in lineas_plantilla if ln.workstation_id == PUESTO_REPASO), None
+                (ln for ln in origen.lines if ln.workstation_id == PUESTO_REPASO), None
             )
             repaso = base is not None
+            if repaso:
+                plantilla = origen
         if repaso:
             lineas_plantilla = [base]
             piezas = Decimal(rng.randint(*PIEZAS_REPASO))
@@ -238,7 +264,10 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
                 "defecto de soldadura devueltas por calidad."
             )
         else:
-            piezas = Decimal(rng.randrange(PIEZAS_ORDEN[0], PIEZAS_ORDEN[1] + 1, 10))
+            minimo_pzs, maximo_pzs = PIEZAS_POR_PUESTO.get(
+                lineas_plantilla[0].workstation_id, PIEZAS_ORDEN
+            )
+            piezas = Decimal(rng.randrange(minimo_pzs, maximo_pzs + 1, 10))
             notas = "Orden generada por el simulador (demo)."
         orden = Order(
             tenant_id=tenant_id,
@@ -516,6 +545,87 @@ def _gestionar_incidencias(
     return acciones, {inc.puesto for inc in abiertas} | recien_resueltas
 
 
+# Pintura trabaja por lotes de color de unas 2 h; al cambiar de color la línea para
+# 20 a 30 min (Jorge, 15-12). Se registra como parada de cambio de modelo.
+PUESTO_PINTURA = "PIN-1"
+MINUTOS_LOTE_COLOR = 120
+CAMBIO_COLOR_MIN = (20, 30)
+COLORES = ("azul RAL 5003", "naranja RAL 2004")
+NOTA_CAMBIO_COLOR = "Cambio de color"
+
+
+def cambios_de_color(inicio_turno: datetime) -> list[tuple[datetime, datetime, str]]:
+    """(inicio, fin, nota) de los cambios de color de un turno: estables para cada turno."""
+    rng = random.Random(f"color-{inicio_turno.astimezone(UTC):%Y%m%d%H}")
+    cambios = []
+    for n in (1, 2, 3):
+        inicio = inicio_turno + timedelta(minutes=n * MINUTOS_LOTE_COLOR + rng.randint(-10, 10))
+        fin = inicio + timedelta(minutes=rng.randint(*CAMBIO_COLOR_MIN))
+        nota = f"{NOTA_CAMBIO_COLOR}: {COLORES[(n - 1) % 2]} a {COLORES[n % 2]}"
+        cambios.append((inicio, fin, nota))
+    return cambios
+
+
+def _pintura_por_lotes(
+    db: Session, tenant_id, quien, ahora: datetime, minutos_tick: int, trabajando: bool
+) -> int:
+    """Registra los cambios de color que caen en el tramo y devuelve sus minutos parados."""
+    desde = ahora - timedelta(minutes=minutos_tick)
+    # Cerrar las paradas cuyo cambio ya terminó (quedaron abiertas en un tick anterior)
+    for parada in db.scalars(
+        select(Parada).where(
+            Parada.tenant_id == tenant_id,
+            Parada.puesto == PUESTO_PINTURA,
+            Parada.fin.is_(None),
+            Parada.nota.startswith(NOTA_CAMBIO_COLOR),
+        )
+    ):
+        inicio = _aware(parada.inicio)
+        fin = next(
+            (f for i, f, _ in cambios_de_color(_inicio_turno(inicio)) if i == inicio),
+            inicio + timedelta(minutes=CAMBIO_COLOR_MIN[1]),
+        )
+        if fin <= ahora:
+            parada.fin = fin
+    db.flush()
+    if not trabajando:
+        return 0
+
+    registradas = {
+        _aware(i)
+        for i in db.scalars(
+            select(Parada.inicio).where(
+                Parada.tenant_id == tenant_id,
+                Parada.puesto == PUESTO_PINTURA,
+                Parada.inicio >= desde - timedelta(hours=1),
+            )
+        )
+    }
+    parados = 0.0
+    turnos = {_inicio_turno(desde), _inicio_turno(ahora)}
+    for turno in turnos:
+        for inicio, fin, nota in cambios_de_color(turno):
+            solape = (min(fin, ahora) - max(inicio, desde)).total_seconds() / 60
+            if solape <= 0:
+                continue
+            parados += solape
+            if inicio in registradas:
+                continue
+            db.add(
+                Parada(
+                    tenant_id=tenant_id,
+                    puesto=PUESTO_PINTURA,
+                    operario_id=quien(PUESTO_PINTURA, inicio).id,
+                    motivo="cambio_modelo",
+                    nota=nota,
+                    inicio=inicio,
+                    fin=fin if fin <= ahora else None,
+                )
+            )
+    db.commit()
+    return min(round(parados), minutos_tick)
+
+
 def _momento_en_tramo(
     ahora: datetime | None, minutos_tick: int, rng: random.Random
 ) -> datetime | None:
@@ -664,6 +774,14 @@ def simular_tick(
     )
     acciones += acc_inc
 
+    pintando = any(
+        ln.workstation_id == PUESTO_PINTURA and ln.estado == "in_progress"
+        for ln, _ in lineas
+    )
+    minutos_cambio = _pintura_por_lotes(
+        db, tenant.id, quien, ahora_tick, minutos_tick, pintando
+    )
+
     for linea, orden in lineas:
         if linea.estado != "in_progress":
             continue
@@ -671,6 +789,12 @@ def simular_tick(
         if linea.workstation_id in parados:
             saltos.append(f"{etiqueta}: puesto parado por incidencia")
             continue
+        minutos_utiles = minutos_tick
+        if linea.workstation_id == PUESTO_PINTURA:
+            minutos_utiles -= minutos_cambio
+            if minutos_utiles <= 0:
+                saltos.append(f"{etiqueta}: parado por cambio de color")
+                continue
         momento_reg = _momento_en_tramo(ahora, minutos_tick, rng)
         op = quien(linea.workstation_id, momento_reg or ahora_tick)
 
@@ -747,13 +871,13 @@ def simular_tick(
         if ritmo:
             # Con ritmo nominal: entre el 80 % y el 100 % de lo que el puesto
             # haría en el intervalo del tick (una planta real no va al 100 %)
-            esperado = ritmo * Decimal(minutos_tick) / 60
+            esperado = ritmo * Decimal(minutos_utiles) / 60
             factor = Decimal(str(round(rng.uniform(0.8, 1.0), 2)))
             objetivo = max((esperado * factor).quantize(Decimal("1")), Decimal("1"))
             piezas = min(objetivo, tope)
             # Si la línea acaba o espera piezas del paso anterior, solo cuenta el tiempo trabajado
             horas = max(
-                (Decimal(minutos_tick) / 60 * piezas / objetivo).quantize(Decimal("0.01")),
+                (Decimal(minutos_utiles) / 60 * piezas / objetivo).quantize(Decimal("0.01")),
                 Decimal("0.01"),
             )
         else:

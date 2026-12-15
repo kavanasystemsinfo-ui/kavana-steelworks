@@ -61,8 +61,8 @@ def test_available_no_ofrece_lineas_ya_completadas(db_session, tenant):
 def test_bobinas_libres_de_puestos_antiguos_vuelven_al_almacen(db_session, tenant):
     mat = make_material(db_session, tenant, code="M-UBI")
     libre = make_stock_item(db_session, tenant, mat, lote="L1", ubicacion="PLEG-220")
-    en_puesto = make_stock_item(db_session, tenant, mat, lote="L2", ubicacion="PL-220")
+    en_puesto = make_stock_item(db_session, tenant, mat, lote="L2", ubicacion="PERF-PUN")
     assert _reubicar_bobinas_de_puestos_antiguos(db_session, tenant.id) == 1
     db_session.refresh(libre)
     db_session.refresh(en_puesto)
-    assert libre.ubicacion == "ALMACEN" and en_puesto.ubicacion == "PL-220"
+    assert libre.ubicacion == "ALMACEN" and en_puesto.ubicacion == "PERF-PUN"

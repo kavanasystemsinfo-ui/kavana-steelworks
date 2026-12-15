@@ -1231,6 +1231,12 @@ def asegurar_flujo_demo(db: Session, tenant_id, recetas=None) -> int:
     materiales = _asegurar_materiales(db, tenant_id)
     piezas = _asegurar_piezas(db, tenant_id)
     productos = _asegurar_productos(db, tenant_id, piezas, materiales)
+    # Las recetas de la planta usan su propio catálogo (seed_catalogo_planta)
+    for destino, tabla in (
+        (materiales, Material), (piezas, ManufacturingModel), (productos, Product)
+    ):
+        for fila in db.scalars(select(tabla).where(tabla.tenant_id == tenant_id)):
+            destino.setdefault(fila.code, fila)
     creadas = 0
     for numero, cliente, prod, pieza, mat_code, metros, total, puestos in (
         RECETAS_FLUJO if recetas is None else recetas
@@ -1263,7 +1269,7 @@ def asegurar_flujo_demo(db: Session, tenant_id, recetas=None) -> int:
                     total_quantity=Decimal(total),
                     produced_quantity=Decimal(total),
                     real_time=Decimal("0"),
-                    meters_per_piece=Decimal(metros),
+                    meters_per_piece=Decimal(metros) if metros else None,
                     target_material_qty=_objetivo_material(mat, Decimal(total), metros),
                     target_material_unit=mat.unit,
                 )

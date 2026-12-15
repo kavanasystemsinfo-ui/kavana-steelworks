@@ -733,7 +733,7 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
                     onChange={(e) => cambiarPuesto(idx, e.target.value)}
                   >
                     <option value="">—</option>
-                    {workstations.map((w) => (
+                    {workstations.filter((w) => w.is_active).map((w) => (
                       <option key={w.id} value={w.code}>
                         {w.code} · {w.name}
                       </option>
@@ -772,7 +772,7 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
                     onChange={(e) => setLinea(idx, 'product_id', e.target.value)}
                   >
                     <option value="">—</option>
-                    {products.map((p) => (
+                    {products.filter((p) => p.is_active).map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.code}
                       </option>
