@@ -102,7 +102,8 @@ def informe_turno(db: Session, tenant_id: uuid.UUID, fecha: date, turno: str) ->
             fila["merma_coste"] += Decimal(str(meta.get("merma_cost") or 0))
         elif log.action == "quality_check":
             fila["autocontroles"] += 1
-            if str(meta.get("status", "")).lower() not in ("ok", "conforme", "passed"):
+            # El registro guarda "approved" (servicio de calidad): antes contaba como NOK
+            if str(meta.get("status", "")).lower() not in ("ok", "conforme", "passed", "approved"):
                 fila["autocontroles_nok"] += 1
 
     for inc in db.scalars(

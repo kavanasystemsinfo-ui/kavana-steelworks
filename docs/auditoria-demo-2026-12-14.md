@@ -57,3 +57,13 @@ Al despertar la máquina, la API responde en unos 4 s, pero el simulador tarda u
 ## T-190: la previsión de cierre decía 100 % con la planta muy por debajo (15-12)
 
 La previsión proyectaba al cierre el ritmo de toda la planta en la última hora y luego la recortaba al plan. Las perfiladoras rápidas (P-313 a 150 pz/h, P-K300 a 120 pz/h) inflaban ese ritmo aunque les quedaran pocas piezas de su orden: 402 piezas + 6,3 h a unas 250 pz/h daban 1.970, recortado a 1.407 = 100 %, mientras el panel decía «muy por debajo» (402 de 776 a esa hora). Ahora cada puesto proyecta su propio ritmo de la última hora sin pasar de lo que le falta a su orden, y se suma.
+
+## T-191: autocontroles de calidad en el simulador (15-12)
+
+Decisión de Jorge, con su hoja real de controles de operario como referencia: el operario mide en los primeros 15 min de entrar al puesto y después cada 2 h, más o menos; cada control mide varias cotas de la pieza (Le, A, B, C, D), espesor y ancho de chapa y controles de bien/mal (montaje en bastidor, fisuras/rebaba).
+
+- `services/autocontrol_demo.py`: cotas de los 4 modelos que usa la planta (puntal, larguero, viga sigma, columna) y quién mide cada una: el primer paso de la orden mide lo que forma la pieza; punzonadora, paso de taladros y ranuras; plegadora, ángulo y alas; soldadura, la soldadura; el último paso, montaje y acabado. La reparación de la demo solo AÑADE cotas a los planes (si el plan ya tiene alguna, no se toca).
+- Valores: nominal ± una o dos décimas con la resolución de cada herramienta (cinta 1 mm, calibre 0,1, micrómetro 0,01, goniómetro 0,5°), deriva pequeña por puesto y turno. Un 3 % de controles saca una cota fuera de tolerancia y un 1 % de los bien/mal sale NOK: el control queda rechazado con nota, el operario ajusta y repite a los 8-20 min, y sale bien.
+- `registrar_autocontrol` acepta `momento` (relleno de horas pasadas).
+- Corregido de paso: el informe de turno contaba como NOK todo autocontrol con estado `approved` (solo daba por bueno ok/conforme/passed).
+- Pendiente si se quiere: apartar a chatarra las piezas fabricadas desde el último control bueno cuando uno sale fuera.

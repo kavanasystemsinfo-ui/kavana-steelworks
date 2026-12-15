@@ -562,6 +562,7 @@ def simular_tick(
     # Puestos que trabajan piezas del paso anterior: no vinculan bobina (T-187)
     sin_bobina = {w.code for w in puestos_tenant if not w.consume_bobina}
     saltos: list[str] = []
+    producidas: list[tuple[OrderLine, Order]] = []
 
     def soltar_bobina(linea: OrderLine, orden: Order, motivo: str) -> None:
         """Desvincula como haría el operario (reembolso de lo no consumido)."""
@@ -773,6 +774,7 @@ def simular_tick(
                     ocurrido_en=momento_reg,
                 )
                 acciones.append(f"produce {piezas} uds en {etiqueta}")
+                producidas.append((linea, orden))
                 error = None
                 break
             except ValueError as exc:
@@ -828,10 +830,94 @@ def simular_tick(
         if linea.estado == "completed" and linea.active_coil_id is not None:
             soltar_bobina(linea, orden, "línea terminada")
 
+    # Autocontroles de calidad (T-191): al entrar al puesto y cada 2 h. Nunca paran la planta
+    db.commit()
+    try:
+        acciones += _autocontroles(db, tenant.id, producidas, ahora, minutos_tick, rng, quien)
+    except Exception:
+        db.rollback()
+        logger.exception("[simulador] autocontroles omitidos en este tramo")
+
     # Las órdenes que se cierran en este tick se reponen ya: la planta nunca se queda corta
     db.commit()
     acciones += _reponer_ordenes(db, tenant.id, rng)
     return {"tenant": str(tenant.id), "acciones": acciones, "saltos": saltos}
+
+
+def _autocontroles(db: Session, tenant_id, producidas, ahora, minutos_tick, rng, quien):
+    """Autocontrol de los puestos que han producido en el tramo y a los que les toca:
+    en los primeros 15 min del turno y después cada 2 h (T-191)."""
+    from app.models.quality import ManufacturingModel
+    from app.services import autocontrol_demo as ac
+    from app.services.quality import registrar_autocontrol
+
+    if not producidas:
+        return []
+    fin = _aware(ahora or datetime.now(UTC)).astimezone(UTC)
+    ini_tramo = fin - timedelta(minutes=minutos_tick)
+    inicio = _inicio_turno(fin)
+    ultimos = ac.ultimos_controles(db, tenant_id, inicio - timedelta(hours=3))
+    acciones: list[str] = []
+    vistos: set[str] = set()
+    for linea, orden in producidas:
+        puesto = linea.workstation_id
+        if puesto in vistos or linea.modelo_id is None:
+            continue
+        vistos.add(puesto)
+        cuando = ac.toca_control(ultimos.get(puesto), inicio, rng)
+        if cuando > fin:
+            continue
+        modelo = db.get(ManufacturingModel, linea.modelo_id)
+        pasos = [ln.workstation_id for ln in sorted(orden.lines, key=lambda x: x.linea_numero)]
+        checks = ac.checks_del_puesto(modelo, puesto, pasos) if modelo else []
+        if not checks:
+            continue
+        largo = (
+            Decimal(str(linea.meters_per_piece)) * 1000 if linea.meters_per_piece else None
+        )
+        deriva = ac.deriva(puesto, inicio)
+        modo = "fuera" if rng.random() < ac.PROB_FUERA_DE_TOLERANCIA else "normal"
+        momento = min(max(cuando, ini_tramo), fin)
+        meds, fuera = ac.mediciones(checks, rng, deriva, largo, modo)
+
+        base = {
+            "tenant_id": tenant_id,
+            "order_id": orden.id,
+            "workstation_id": puesto,
+            "manufacturing_model_id": modelo.id,
+            "stock_item_id": linea.active_coil_id,
+        }
+        registro = registrar_autocontrol(
+            db, **base, operator_id=quien(puesto, momento).id, mediciones=meds, momento=momento
+        )
+        acciones.append(f"autocontrol {puesto} {orden.numero}: {registro.overall_status}")
+        if registro.overall_status == "approved":
+            ultimos[puesto] = momento
+            continue
+        # Fuera de tolerancia o NOK: el operario para, ajusta y repite el control
+        malas = [
+            m.check_name for m in registro.measurements if not m.is_passed
+        ] or [fuera or "control"]
+        registro.notes = (
+            f"No conforme: {', '.join(malas)}. "
+            "Se para la máquina, se ajusta y se repite el control."
+        )
+        db.commit()
+        repeticion = momento + timedelta(minutes=rng.randint(*ac.REPETICION_MIN))
+        if repeticion > fin:
+            repeticion = fin
+        meds, _ = ac.mediciones(checks, rng, 0.0, largo, "limpio")
+        registrar_autocontrol(
+            db,
+            **base,
+            operator_id=quien(puesto, repeticion).id,
+            mediciones=meds,
+            notes="Control repetido tras ajustar la máquina.",
+            momento=repeticion,
+        )
+        ultimos[puesto] = repeticion
+        acciones.append(f"autocontrol {puesto} {orden.numero}: repetido tras ajuste")
+    return acciones
 
 
 def _tick_en_sesion(minutos: int) -> dict:

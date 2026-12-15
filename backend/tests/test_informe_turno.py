@@ -120,3 +120,18 @@ def test_endpoint_informe_csv_y_permisos(db_session, tenant, user):
     assert "informe-turno-2026-10-26-A.csv" in r.headers["content-disposition"]
 
     assert supervisor.get(url.replace("turno=a", "turno=x")).status_code == 400
+
+
+def test_un_autocontrol_aprobado_no_cuenta_como_nok(db_session, tenant, user):
+    """Regresión T-191: el servicio de calidad guarda status "approved" y el informe solo
+    daba por bueno "ok"/"conforme"/"passed": todo autocontrol salía NOK."""
+    order = make_order(db_session, tenant, numero="OP-INF-Q")
+    linea = make_order_line(db_session, order, workstation="PERF-1")
+    _log(db_session, tenant, user, order, linea, "quality_check", 0, EN_TURNO_A, status="approved")
+    _log(db_session, tenant, user, order, linea, "quality_check", 0, EN_TURNO_A, status="rejected")
+    db_session.commit()
+
+    puestos = {p["puesto"]: p for p in informe_turno(db_session, tenant.id, FECHA, "A")["puestos"]}
+
+    assert puestos["PERF-1"]["autocontroles"] == 2
+    assert puestos["PERF-1"]["autocontroles_nok"] == 1
