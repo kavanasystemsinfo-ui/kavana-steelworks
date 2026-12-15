@@ -1,25 +1,14 @@
 #!/bin/sh
-# Aplica migraciones Alembic, siembra la demo si la BD está vacía y arranca uvicorn.
+# Arranca uvicorn (en local, antes migra y siembra con release.sh).
 # La BD se crea desde Fly (fly postgres) y la URL llega en DATABASE_URL / STEELWORKS_DATABASE_URL.
 set -e
 
-echo "[entrypoint] aplicando migraciones..."
-alembic upgrade head
-
-echo "[entrypoint] sembrando datos demo (idempotente)..."
-python - <<'PY'
-from sqlalchemy.orm import Session
-from app.core.database import engine
-from app.services.seed_demo import seed_demo
-from app.services.seed_estanterias import seed_estanterias
-
-with Session(engine) as db:
-    resultado = seed_demo(db)
-    print(f"[seed] created={resultado['created']} tenant={resultado['tenant']}")
-    # Sin reparaciones: las hace el simulador con la API ya arrancada (T-186)
-    resultado2 = seed_estanterias(db, reparar=False)
-    print(f"[seed-estanterias] created={resultado2['created']} tenant={resultado2['tenant']}")
-PY
+# En Fly las migraciones y la siembra van en el release_command (una vez por despliegue,
+# fly.toml), no en cada arranque en frío: STEELWORKS_MIGRAR_AL_ARRANCAR=0 (T-188).
+# En local (docker compose) se siguen haciendo al arrancar.
+if [ "${STEELWORKS_MIGRAR_AL_ARRANCAR:-1}" = "1" ]; then
+  /release.sh
+fi
 
 echo "[entrypoint] arrancando uvicorn en 0.0.0.0:8000"
 # --proxy-headers + --forwarded-allow-ips: tras el edge de Fly.io, request.client.host

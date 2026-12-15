@@ -232,7 +232,7 @@ def test_la_orden_nueva_va_al_puesto_libre(db_session, tenant):
 
 
 def test_con_ordenes_de_sobra_solo_cuenta_y_no_lee_plantillas(db_session, tenant):
-    _planta(db_session, tenant)
+    _planta(db_session, tenant, n=ORDENES_ACTIVAS_MIN)  # todas las cabeceras con trabajo
     _demo_orden(db_session, tenant, "PL-1", "completed", ["P1"])
     for i in range(ORDENES_ACTIVAS_MIN):
         _demo_orden(db_session, tenant, f"AC-{i}", "active", [f"P{i + 1}"])
@@ -249,7 +249,8 @@ def test_con_ordenes_de_sobra_solo_cuenta_y_no_lee_plantillas(db_session, tenant
     finally:
         event.remove(motor, "before_cursor_execute", registrar)
 
-    assert len(sentencias) == 1 and "count" in sentencias[0].lower()
+    # Un COUNT y la consulta de cabeceras paradas (T-188); ninguna lee plantillas
+    assert len(sentencias) == 2 and "count" in sentencias[0].lower()
 
 
 def test_la_estructura_de_plantillas_se_lee_una_vez(db_session, tenant):
