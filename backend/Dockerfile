@@ -25,7 +25,8 @@ COPY docs ./docs
 
 # Entrypoint: aplica migraciones y arranca uvicorn
 COPY backend/docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+COPY backend/release.sh /release.sh
+RUN chmod +x /docker-entrypoint.sh /release.sh
 
 EXPOSE 8000
 

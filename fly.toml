@@ -16,6 +16,11 @@ primary_region = "cdg"
   # Simulador de la demo dentro del backend (ADR-021): un tick cada 5 min en
   # horario laboral de planta, mientras la máquina está despierta.
   STEELWORKS_SIMULADOR_MINUTOS = "5"
+  STEELWORKS_MIGRAR_AL_ARRANCAR = "0"
+
+# Migraciones y siembra una vez por despliegue, no en cada arranque en frío (T-188)
+[deploy]
+  release_command = "/release.sh"
 
 [http_service]
   internal_port = 8000

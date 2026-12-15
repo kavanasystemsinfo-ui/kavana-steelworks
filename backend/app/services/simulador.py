@@ -60,6 +60,10 @@ PROB_REPASO = 0.12
 PUESTO_REPASO = "RB-1"
 MARCA_REPASO = "repaso"
 ORDENES_ACTIVAS_MIN = 5  # suficientes para que la mayoría de los puestos tengan trabajo
+# En planta, en cuanto el corte o una perfiladora acaban su orden se les lanza la
+# siguiente: no esperan a que salga otra orden entera por expedición (T-188). El tope
+# evita acumular órdenes sin fin delante del cuello de botella.
+ORDENES_ACTIVAS_MAX = 9
 
 # Solo las órdenes de la propia demo (simulador y semillas) las mueve el simulador.
 # Una orden creada a mano por un visitante (formulario del supervisor) no lleva estas
@@ -129,13 +133,38 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
     """
     from app.services.sequences import next_sequence
 
-    n_activas = db.scalar(
-        select(func.count())
-        .select_from(Order)
-        .where(Order.tenant_id == tenant_id, Order.estado == "active", _es_orden_de_demo())
+    n_activas = (
+        db.scalar(
+            select(func.count())
+            .select_from(Order)
+            .where(Order.tenant_id == tenant_id, Order.estado == "active", _es_orden_de_demo())
+        )
+        or 0
     )
-    faltan = ORDENES_ACTIVAS_MIN - (n_activas or 0)
-    if faltan <= 0:
+    faltan = ORDENES_ACTIVAS_MIN - n_activas
+    # Puestos de cabecera (los que transforman la bobina) sin ninguna orden por hacer
+    cabeceras_libres: set = set()
+    if n_activas < ORDENES_ACTIVAS_MAX:
+        pendientes = (
+            select(OrderLine.workstation_id)
+            .join(Order, Order.id == OrderLine.order_id)
+            .where(
+                Order.tenant_id == tenant_id,
+                Order.estado == "active",
+                OrderLine.estado != "completed",
+            )
+        )
+        cabeceras_libres = set(
+            db.scalars(
+                select(Workstation.code).where(
+                    Workstation.tenant_id == tenant_id,
+                    Workstation.is_active.is_(True),
+                    Workstation.consume_bobina.is_(True),
+                    Workstation.code.not_in(pendientes),
+                )
+            )
+        )
+    if faltan <= 0 and not cabeceras_libres:
         return []
     activos = {
         w.code
@@ -148,6 +177,8 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
     plantillas = {
         oid: ws for oid, ws in _estructura_plantillas(db, tenant_id).items() if ws and ws <= activos
     }
+    # Solo cuentan las cabeceras que alguna plantilla sabe usar
+    cabeceras_libres &= set().union(*plantillas.values()) if plantillas else set()
     sin_bobina = {
         w.code
         for w in db.scalars(
@@ -166,12 +197,17 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
         for ln in o.lines
         if ln.estado != "completed"
     }
+    lanzar = min(max(faltan, len(cabeceras_libres)), ORDENES_ACTIVAS_MAX - n_activas)
     acciones = []
-    for _ in range(faltan):
+    for _ in range(lanzar):
         if not plantillas:
             break
-        # La plantilla que menos puestos ya ocupados pisa (así se reparte el trabajo por la planta)
-        pisados = {oid: len(ws & ocupados) for oid, ws in plantillas.items()}
+        # Primero se da trabajo a una cabecera parada; si no hay, la plantilla que menos
+        # puestos ya ocupados pisa (así se reparte el trabajo por la planta)
+        candidatas = {
+            oid: ws for oid, ws in plantillas.items() if ws & cabeceras_libres
+        } or plantillas
+        pisados = {oid: len(ws & ocupados) for oid, ws in candidatas.items()}
         minimo = min(pisados.values())
         elegida = rng.choice([oid for oid, n in pisados.items() if n == minimo])
         plantilla = db.scalar(
@@ -180,9 +216,14 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
         if plantilla is None or not plantilla.lines:
             _plantillas_cache.pop(tenant_id, None)  # la plantilla ya no existe: releer
             break
+        para_cabecera = bool(plantillas[elegida] & cabeceras_libres)
         ocupados |= {ln.workstation_id for ln in plantilla.lines}
+        cabeceras_libres -= plantillas[elegida]
         lineas_plantilla = sorted(plantilla.lines, key=lambda x: x.linea_numero)
-        repaso = PUESTO_REPASO in activos and rng.random() < PROB_REPASO
+        # Un repaso no da trabajo a la cabecera: solo cuando se repone por mínimo
+        repaso = (
+            not para_cabecera and PUESTO_REPASO in activos and rng.random() < PROB_REPASO
+        )
         if repaso:
             base = next(
                 (ln for ln in lineas_plantilla if ln.workstation_id == PUESTO_REPASO), None
