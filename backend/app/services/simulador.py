@@ -48,6 +48,7 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Order, OrderLine, ProductionLog, StockItem, User, Workstation
+from app.services import cache
 from app.services.seed_planta import operario_de
 from app.services.shifts import en_horario_laboral
 
@@ -1037,6 +1038,21 @@ async def _con_bloqueo(trabajo, *args):
         await asyncio.to_thread(bloqueo.soltar)
 
 
+# Al despertar, el simulador tarda unos segundos en registrar las horas en que la máquina
+# estuvo dormida; mientras, los paneles enseñarían la planta a medias. El frontend lo
+# consulta (GET /api/v1/demo/estado) para avisar y recargar al terminar (T-189).
+_poniendo_al_dia = False
+
+
+def poniendo_al_dia() -> bool:
+    return _poniendo_al_dia
+
+
+def marcar_poniendo_al_dia(valor: bool) -> None:
+    global _poniendo_al_dia
+    _poniendo_al_dia = valor
+
+
 async def bucle_simulador(minutos: int) -> None:
     """Reparaciones de la demo, relleno al despertar y un tick cada `minutos` en
     horario laboral. Nunca tumba la API."""
@@ -1044,6 +1060,7 @@ async def bucle_simulador(minutos: int) -> None:
         await _con_bloqueo(reparar_demo_en_sesion)
     except Exception:
         logger.exception("[simulador] reparaciones de la demo fallidas; se sigue sin ellas")
+    primera = True
     while True:
         try:
             relleno = await _con_bloqueo(_relleno_en_sesion)
@@ -1051,6 +1068,12 @@ async def bucle_simulador(minutos: int) -> None:
                 logger.info("[simulador] relleno: %d tramos recuperados", relleno["pasos"])
         except Exception:
             logger.exception("[simulador] relleno fallido; se reintenta en el siguiente ciclo")
+        finally:
+            if primera:
+                primera = False
+                # Lo cacheado antes del relleno enseña la planta a medias
+                cache.clear_cache()
+                marcar_poniendo_al_dia(False)
         await asyncio.sleep(minutos * 60)
         if not en_horario_laboral():
             continue

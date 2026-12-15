@@ -8,7 +8,7 @@ import * as api from '../lib/api'
 import { TOUR_DE_VISTA, TOUR_INICIAL, crearTours, tourDelOperario } from '../lib/tours'
 
 vi.mock('../lib/api', () => ({
-  api: { logout: vi.fn() },
+  api: { logout: vi.fn(), getEstadoDemo: vi.fn(() => Promise.resolve({ poniendo_al_dia: false })) },
   getJwtPayload: vi.fn(),
 }))
 

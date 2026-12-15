@@ -52,3 +52,14 @@ def health_ready() -> dict:
             },
         ) from None
     return {"status": "ready", "database": "ok", "version": get_settings().app_version}
+
+
+@router.get("/api/v1/demo/estado")
+def demo_estado() -> dict:
+    """Si el simulador está registrando las horas en que la demo estuvo dormida (T-189).
+
+    Sin autenticación ni BD: solo un indicador en memoria del proceso.
+    """
+    from app.services.simulador import poniendo_al_dia
+
+    return {"poniendo_al_dia": poniendo_al_dia()}
