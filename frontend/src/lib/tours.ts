@@ -156,7 +156,14 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
         id: 'sv-puestos',
         anchor: '[aria-label="Puestos ahora"]',
         title: 'Los puestos, ahora',
-        content: 'Una tarjeta por puesto con su estado y el avance de su orden. «Ver ficha» abre el detalle.',
+        content:
+          'Una tarjeta por puesto con su estado y el avance de su orden. «Ver ficha» abre el detalle, con cada control de calidad marcado Conforme o No conforme. Con «Ver cotas» se ve lo que midió el operario.',
+      },
+      {
+        id: 'sv-en-curso',
+        anchor: '[aria-label="Órdenes en curso"]',
+        title: 'Las órdenes en curso',
+        content: 'Cuánto lleva hecho cada una y si llega a su entrega. Las que van tarde salen arriba.',
         siguiente: 'produccion',
       },
     ],
@@ -189,6 +196,13 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
     ],
     paradas: [
       {
+        id: 'sv-abiertas',
+        anchor: '[aria-label="Paradas abiertas ahora"]',
+        title: 'Lo que está parado ahora',
+        content: 'Los puestos parados en este momento, con el motivo y el tiempo que llevan.',
+        action: vista('paradas'),
+      },
+      {
         id: 'sv-paradas',
         anchor: '[aria-label="¿Por qué paramos?"]',
         title: 'Por qué se para la planta',
@@ -208,7 +222,8 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
         id: 'sv-entregas',
         anchor: '[aria-label="¿Qué entregas están en peligro?"]',
         title: 'Las entregas en peligro',
-        content: 'Lo que tardará cada orden, contando la cola de su puesto, frente a las horas de trabajo que quedan hasta su entrega.',
+        content:
+          'Lo que tardará cada orden, contando la cola de su puesto, frente a las horas de trabajo que quedan hasta su entrega. Primero las que van tarde. «En riesgo» quiere decir que va muy justa.',
         action: vista('ordenes'),
       },
       {

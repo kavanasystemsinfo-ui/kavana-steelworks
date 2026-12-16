@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { crearTours } from '../lib/tours'
 import { MemoryRouter } from 'react-router-dom'
 import { SupervisorPage } from '../pages/SupervisorPage'
 import { reiniciarOpciones } from '../panel/opciones'
@@ -574,6 +575,26 @@ describe('Secciones del panel (T-194)', () => {
     expect(entregas).toHaveTextContent('Tardará / quedan')
     expect(entregas).toHaveTextContent('30 h / 117 h')
     expect(entregas).toHaveTextContent('contando la cola de su puesto')
+    vi.unstubAllGlobals()
+  })
+
+  it('el tour cuenta lo que hay ahora en En vivo, Paradas y Órdenes', async () => {
+    const tours = crearTours({ ir: () => {} })
+    const paso = (clave: string, id: string) => tours[clave]!.find((p) => p.id === id)!
+
+    expect(paso('vivo', 'sv-puestos').content).toContain('Conforme o No conforme')
+    expect(tours.paradas![0]!.id).toBe('sv-abiertas')
+    expect(paso('ordenes', 'sv-entregas').content).toContain('Primero las que van tarde')
+
+    // Los pasos nuevos apuntan a algo que está en pantalla
+    stubApi()
+    const user = userEvent.setup()
+    renderTurno()
+    await screen.findByRole('region', { name: 'Órdenes en curso' })
+    expect(document.querySelector(paso('vivo', 'sv-en-curso').anchor as string)).not.toBeNull()
+    await user.click(screen.getByRole('link', { name: 'Paradas' }))
+    await screen.findByRole('region', { name: 'Paradas abiertas ahora' })
+    expect(document.querySelector(paso('paradas', 'sv-abiertas').anchor as string)).not.toBeNull()
     vi.unstubAllGlobals()
   })
 
