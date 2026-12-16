@@ -91,23 +91,31 @@ function Sesion({
               </tr>
             </thead>
             <tbody>
-              {s.eventos.map((e, i) => (
-                <tr key={`${e.hora}-${i}`} className="border-t border-p-linea">
-                  <td className="py-1.5 pr-3 whitespace-nowrap">{horaPlanta(e.hora)}</td>
-                  <td className="py-1.5 pr-3">
-                    {e.texto}
-                    {e.nota && <span className="text-p-etiqueta"> · {e.nota}</span>}
-                  </td>
-                  <td className="py-1.5 pr-3 text-right">
-                    {e.accion === 'scrap'
-                      ? `${fmtNum(e.cantidad, 1)} kg`
-                      : e.accion === 'produce'
-                        ? `${fmtNum(e.cantidad)} piezas`
-                        : '—'}
-                  </td>
-                  <td className="py-1.5">{e.bobina ?? '—'}</td>
-                </tr>
-              ))}
+              {s.eventos.map((e, i) => {
+                const cantidad =
+                  e.accion === 'scrap'
+                    ? `${fmtNum(e.cantidad, 1)} kg`
+                    : e.accion === 'produce'
+                      ? `${fmtNum(e.cantidad)} piezas`
+                      : null
+                // Un control o una parada no llevan piezas ni bobina: su texto ocupa la fila
+                const soloTexto = cantidad === null && !e.bobina
+                return (
+                  <tr key={`${e.hora}-${i}`} className="border-t border-p-linea">
+                    <td className="py-1.5 pr-3 whitespace-nowrap">{horaPlanta(e.hora)}</td>
+                    <td className="py-1.5 pr-3" colSpan={soloTexto ? 3 : 1}>
+                      {e.texto}
+                      {e.nota && <span className="text-p-etiqueta"> · {e.nota}</span>}
+                    </td>
+                    {!soloTexto && (
+                      <>
+                        <td className="py-1.5 pr-3 text-right">{cantidad ?? '—'}</td>
+                        <td className="py-1.5">{e.bobina ?? '—'}</td>
+                      </>
+                    )}
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

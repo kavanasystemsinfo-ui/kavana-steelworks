@@ -89,6 +89,25 @@ describe('Ficha de puesto', () => {
     expect(within(tabla).getByText('B-1')).toBeInTheDocument()
   })
 
+  it('un control de calidad ocupa todo el ancho, sin rayas de cantidad ni bobina', async () => {
+    const control = {
+      hora: '2026-10-28T09:15:00+00:00', accion: 'quality_check', texto: 'Control de calidad',
+      cantidad: 0, bobina: null, kg_material: null, nota: 'conforme: Espesor 1,5',
+    }
+    const conControl = {
+      ...ficha,
+      sesiones: [{ ...ficha.sesiones[0], eventos: [control] }, ficha.sesiones[1]],
+    }
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => conControl })))
+    render(<FichaPuesto codigo="PERF-1" onVolver={() => {}} />)
+    await screen.findByText('2 sesiones')
+    await userEvent.click(screen.getByRole('button', { name: /Ana/ }))
+
+    const tabla = screen.getByRole('table', { name: /sesión de Ana/ })
+    expect(within(tabla).queryByText('—')).toBeNull()
+    expect(within(tabla).getByText(/conforme: Espesor 1,5/).closest('td')).toHaveAttribute('colspan', '3')
+  })
+
   it('pide otra vez la ficha al cambiar de periodo y avisa del error', async () => {
     const mock = vi
       .fn()
