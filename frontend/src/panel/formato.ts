@@ -25,6 +25,12 @@ export function fmtDuracion(min: number | null | undefined): string {
   return m === 0 ? `${h} h` : `${h} h ${m} min`
 }
 
+/** Horas de trabajo: a partir de un día se dejan en horas ("117 h"), porque "4 d 21 h"
+ *  parece tiempo de calendario. */
+export function fmtHorasTrabajo(horas: number): string {
+  return horas < 24 ? fmtDuracion(horas * 60) : `${fmtNum(Math.round(horas))} h`
+}
+
 /** "1 puesto", "2 puestos". */
 export const plural = (n: number, uno: string, varios: string) =>
   `${fmtNum(n)} ${n === 1 ? uno : varios}`

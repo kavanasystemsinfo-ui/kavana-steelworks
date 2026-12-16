@@ -240,6 +240,81 @@ def test_la_orden_enseña_producto_y_cliente_por_separado(db_session, tenant):
     assert fila["producto"] != "Metálicas del Sur S.A."  # sin producto es None, no el cliente
 
 
+def test_entre_ordenes_a_tiempo_va_primero_la_de_menos_margen(db_session, tenant):
+    _puesto(db_session, tenant, "PERF-1", ritmo=100)
+    for numero, piezas in (("2601", 100), ("2602", 2000)):  # 1 h y 20 h de trabajo
+        order = make_order(db_session, tenant, numero=numero)
+        order.fecha_entrega = AHORA + timedelta(hours=100)
+        line = make_order_line(db_session, order, workstation="PERF-1", total_quantity=piezas)
+        line.estado = "in_progress"
+    db_session.commit()
+
+    r = resumen_turno(db_session, tenant.id, AHORA)
+
+    assert [o["estado"] for o in r["ordenes"]] == ["a_tiempo", "a_tiempo"]
+    assert [o["numero"] for o in r["ordenes"]] == ["2602", "2601"]
+
+
+def _orden(db, tenant, numero, entrega, *lineas, estado="pending"):
+    """Orden con entrega y una línea por cada (puesto, piezas)."""
+    order = make_order(db, tenant, numero=numero)
+    order.fecha_entrega = entrega
+    for i, (puesto, piezas) in enumerate(lineas, start=1):
+        line = make_order_line(db, order, workstation=puesto, total_quantity=piezas, linea_numero=i)
+        line.estado = estado
+    db.commit()
+    return order
+
+
+def test_el_fin_de_semana_no_cuenta_como_tiempo_para_entregar(db_session, tenant):
+    viernes = datetime(2026, 10, 30, 16, 0, tzinfo=UTC)  # 17:00 en Madrid
+    lunes = datetime(2026, 11, 2, 6, 0, tzinfo=UTC)  # 07:00 en Madrid
+    _puesto(db_session, tenant, "PERF-1", ritmo=100)
+    _orden(db_session, tenant, "2601", lunes, ("PERF-1", 1500))  # 15 h de trabajo
+
+    [fila] = resumen_turno(db_session, tenant.id, viernes)["ordenes"]
+
+    assert fila["horas_quedan"] == 14  # 5 h del viernes y 9 desde el domingo a las 22:00
+    assert fila["estado"] == "retraso"
+
+
+def test_una_orden_espera_a_las_que_tiene_delante_en_su_puesto(db_session, tenant):
+    _puesto(db_session, tenant, "PERF-1", ritmo=100)
+    entrega = AHORA + timedelta(hours=10)
+    _orden(db_session, tenant, "2601", entrega, ("PERF-1", 600))
+    _orden(db_session, tenant, "2602", entrega, ("PERF-1", 600))
+
+    filas = {o["numero"]: o for o in resumen_turno(db_session, tenant.id, AHORA)["ordenes"]}
+
+    assert (filas["2601"]["horas_faltan"], filas["2601"]["estado"]) == (6, "a_tiempo")
+    assert (filas["2602"]["horas_faltan"], filas["2602"]["estado"]) == (12, "retraso")
+
+
+def test_lo_que_ya_esta_en_marcha_en_el_puesto_va_delante(db_session, tenant):
+    _puesto(db_session, tenant, "PERF-1", ritmo=100)
+    entrega = AHORA + timedelta(hours=30)
+    _orden(db_session, tenant, "2601", entrega, ("PERF-1", 200))
+    _orden(db_session, tenant, "2602", entrega, ("PERF-1", 500), estado="in_progress")
+
+    filas = {o["numero"]: o for o in resumen_turno(db_session, tenant.id, AHORA)["ordenes"]}
+
+    assert filas["2602"]["horas_faltan"] == 5
+    assert filas["2601"]["horas_faltan"] == 7
+
+
+def test_los_pasos_de_una_orden_se_solapan(db_session, tenant):
+    # Cada paso arranca en cuanto le llegan piezas: manda el más lento, no la suma
+    _puesto(db_session, tenant, "PERF-1", ritmo=100)
+    _puesto(db_session, tenant, "SOLD-1", ritmo=100)
+    _orden(
+        db_session, tenant, "2601", AHORA + timedelta(hours=40), ("PERF-1", 1000), ("SOLD-1", 400)
+    )
+
+    [fila] = resumen_turno(db_session, tenant.id, AHORA)["ordenes"]
+
+    assert fila["horas_faltan"] == 10
+
+
 def test_un_puesto_que_espera_piezas_no_suma_al_plan(db_session, tenant):
     _puesto(db_session, tenant, "CORTE-1", ritmo=100)
     _puesto(db_session, tenant, "DOBL-1", ritmo=50)

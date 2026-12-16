@@ -8,6 +8,7 @@ import {
   ESTADO_PUESTO,
   FACTOR_OEE,
   estadoTurno,
+  explicaOrdenes,
   ritmoTurno,
   tiempoPuesto,
 } from '../panel/turno'
@@ -47,7 +48,7 @@ export function VistaTurno({
   datos: PanelTurno | null
   error: string
   onIr: (destino: DestinoTurno) => void
-  /** Abre la ficha del puesto (vista Planta). */
+  /** Abre la ficha del puesto. */
   onFicha?: (codigo: string) => void
   /** Acceso directo al formulario de nueva orden (T-094). */
   onNuevaOrden?: () => void
@@ -312,7 +313,7 @@ export function VistaTurno({
       <Seccion
         id="ordenes-turno"
         titulo="Órdenes en curso"
-        subtitulo="Primero las que van tarde: horas de trabajo que faltan frente a las que quedan hasta la entrega."
+        subtitulo={explicaOrdenes(d.ordenes)}
       >
         {d.ordenes.length === 0 ? (
           <p className="m-0 text-sm text-p-texto2">No hay órdenes activas.</p>

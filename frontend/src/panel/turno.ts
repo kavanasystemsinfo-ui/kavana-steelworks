@@ -155,6 +155,14 @@ export const ESTADO_ORDEN: Record<EstadoOrdenTurno, { texto: string; tono: Tono 
   sin_plazo: { texto: 'Sin fecha', tono: 'gris' },
 }
 
+/** Explica en qué orden sale la lista: el servidor pone delante las que van tarde y,
+ *  dentro de cada estado, la de menos margen. */
+export function explicaOrdenes(ordenes: { estado: EstadoOrdenTurno }[]): string {
+  const tarde = ordenes.some((o) => o.estado === 'retraso' || o.estado === 'en_riesgo')
+  const primero = tarde ? 'Primero las que van tarde' : 'Ninguna va tarde. Primero la que menos margen tiene'
+  return `${primero}: lo que tardará cada una, contando la cola de su puesto, frente a las horas de trabajo que quedan hasta la entrega.`
+}
+
 export const FACTOR_OEE = {
   disponibilidad: 'las paradas',
   rendimiento: 'la velocidad',

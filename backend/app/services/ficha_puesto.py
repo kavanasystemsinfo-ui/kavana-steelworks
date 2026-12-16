@@ -59,12 +59,6 @@ def _evento(log: ProductionLog) -> dict:
     }
 
 
-def _valor(medida) -> str:
-    valor = medida.value_entered
-    texto = f"{valor:g}" if isinstance(valor, int | float) else str(valor)
-    return texto.replace(".", ",")
-
-
 def _controles(db: Session, tenant_id, puesto: str, desde, hasta) -> list[QualityRecord]:
     return list(
         db.scalars(
@@ -80,8 +74,12 @@ def _controles(db: Session, tenant_id, puesto: str, desde, hasta) -> list[Qualit
     )
 
 
-def _resultado_control(log: ProductionLog, controles: list[QualityRecord]) -> str | None:
-    """Resultado y medidas del autocontrol que dejó ese registro."""
+def _numero(valor) -> float | None:
+    return None if valor is None else float(valor)
+
+
+def _resultado_control(log: ProductionLog, controles: list[QualityRecord]) -> dict | None:
+    """El autocontrol que dejó ese registro: resultado y tabla de cotas."""
     ts = _utc(log.timestamp)
     cercanos = [
         c
@@ -93,12 +91,21 @@ def _resultado_control(log: ProductionLog, controles: list[QualityRecord]) -> st
     if not cercanos:
         return None
     control = min(cercanos, key=lambda c: abs(_utc(c.created_at) - ts))
-    estado = "conforme" if control.overall_status == "approved" else "no conforme"
-    medidas = "; ".join(
-        f"{m.check_name} {_valor(m)}" + ("" if m.is_passed else " (mal)")
-        for m in control.measurements
-    )
-    return f"{estado}: {medidas}" if medidas else estado
+    return {
+        "conforme": control.overall_status == "approved",
+        "notas": control.notes,
+        "medidas": [
+            {
+                "cota": m.check_name,
+                "valor": m.value_entered,
+                "nominal": _numero(m.nominal),
+                "tol_mas": _numero(m.tol_plus),
+                "tol_menos": _numero(m.tol_minus),
+                "conforme": m.is_passed,
+            }
+            for m in control.measurements
+        ],
+    }
 
 
 def sesiones_de_puesto(db: Session, tenant_id: uuid.UUID, puesto: str, desde, hasta) -> list[dict]:
@@ -145,7 +152,7 @@ def sesiones_de_puesto(db: Session, tenant_id: uuid.UUID, puesto: str, desde, ha
             sesiones.append(actual)
         ev = _evento(log)
         if log.action == "quality_check":
-            ev["nota"] = _resultado_control(log, controles) or ev["nota"]
+            ev["control"] = _resultado_control(log, controles)
         actual["_ultimo"] = ts
         actual["fin"] = ev["hora"]
         actual["eventos"].append(ev)

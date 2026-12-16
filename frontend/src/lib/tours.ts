@@ -2,7 +2,7 @@ import type { TourStep } from '../components/Tour'
 import type { Role } from './roles'
 
 type Acciones = {
-  /** Va a otra ruta (por ejemplo, '/supervisor?vista=planta'). */
+  /** Va a otra ruta (por ejemplo, '/supervisor?vista=paradas'). */
   ir: (ruta: string) => void
 }
 
@@ -11,7 +11,7 @@ const A = (nombre: string) => `[data-tour-step="${nombre}"]`
 /** Recorrido con el que se abre cada rol la primera vez. */
 export const TOUR_INICIAL: Record<Role, string> = {
   operator: 'operario-puesto',
-  supervisor: 'turno',
+  supervisor: 'vivo',
   materials: 'materias',
   admin: 'admin',
 }
@@ -23,12 +23,14 @@ export function tourDelOperario(params: URLSearchParams): string {
   return 'operario-bobina'
 }
 
-/** Recorrido de cada pestaña del panel del supervisor. */
+/** Recorrido de cada sección del panel del supervisor. */
 export const TOUR_DE_VISTA: Record<string, string> = {
-  turno: 'turno',
-  planta: 'planta',
-  material: 'material',
-  gestion: 'gestion',
+  vivo: 'vivo',
+  produccion: 'produccion',
+  calidad: 'calidad',
+  paradas: 'paradas',
+  ordenes: 'ordenes',
+  estadisticas: 'estadisticas',
 }
 
 /**
@@ -122,14 +124,14 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
       },
     ],
 
-    turno: [
+    vivo: [
       {
         id: 'sv-pestanas',
         anchor: '[aria-label="Vistas del panel"]',
         title: 'Una pestaña por pregunta',
         content:
-          'Turno: ¿llego al plan?\nPlanta: ¿cómo va la planta esta semana?\nMaterial: ¿cuánta merma hay y qué restos de bobina quedan?\nGestión: informe de turno, órdenes, trazabilidad, calidad e incidencias.',
-        action: vista('turno'),
+          'En vivo: ¿qué pasa ahora?\nProducción: ¿cuánto se ha hecho en cada turno?\nCalidad: ¿qué ha salido mal?\nParadas: ¿qué se ha parado y por qué?\nÓrdenes: ¿llego a las entregas?\nEstadísticas: ¿vamos a mejor o a peor?',
+        action: vista('vivo'),
       },
       {
         id: 'sv-kpis',
@@ -148,92 +150,125 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
         id: 'sv-pendiente',
         anchor: '[aria-label="Pendiente de actuar"]',
         title: 'Lo que pide atención',
-        content: 'Los avisos, ordenados por urgencia. Cada uno lleva un botón para ir directo al puesto afectado.',
+        content: 'Los avisos, ordenados por urgencia. Cada uno lleva un botón para ir directo a donde se resuelve.',
       },
       {
         id: 'sv-puestos',
         anchor: '[aria-label="Puestos ahora"]',
         title: 'Los puestos, ahora',
-        content: 'Una tarjeta por puesto con su estado y el avance de su orden. «Ver la ficha» abre el detalle.',
-        siguiente: 'planta',
-      },
-    ],
-    planta: [
-      {
-        id: 'sv-oee',
-        anchor: '[aria-label^="¿De dónde sale"]',
-        title: '¿De dónde sale la eficiencia?',
         content:
-          'Eficiencia = tiempo en marcha × velocidad × piezas buenas. La barra más corta frente a su objetivo es la que más resta.',
-        action: vista('planta'),
+          'Una tarjeta por puesto con su estado y el avance de su orden. «Ver ficha» abre el detalle, con cada control de calidad marcado Conforme o No conforme. Con «Ver cotas» se ve lo que midió el operario.',
       },
       {
-        id: 'sv-paradas',
-        anchor: '[aria-label="¿Por qué paramos?"]',
-        title: 'Por qué se para la planta',
-        content: 'El tiempo parado en el periodo, repartido por causa.',
-      },
-      {
-        id: 'sv-cuello',
-        anchor: '[aria-label="¿Qué puesto frena la planta?"]',
-        title: 'El cuello de botella',
-        content: 'La eficiencia de cada puesto frente al objetivo. Pulsa uno para ver su ficha.',
-      },
-      {
-        id: 'sv-entregas',
-        anchor: '[aria-label="¿Qué entregas están en peligro?"]',
-        title: 'Las entregas en peligro',
-        content: 'Las horas de trabajo que le faltan a cada orden frente a las horas que quedan hasta su entrega.',
-        siguiente: 'material',
+        id: 'sv-en-curso',
+        anchor: '[aria-label="Órdenes en curso"]',
+        title: 'Las órdenes en curso',
+        content: 'Cuánto lleva hecho cada una y si llega a su entrega. Las que van tarde salen arriba.',
+        siguiente: 'produccion',
       },
     ],
-    material: [
-      {
-        id: 'sv-material-uso',
-        anchor: '[aria-label="¿Qué material se ha usado?"]',
-        title: 'Material y merma',
-        content: 'Los kilos y la merma de cada familia de material en las órdenes cerradas del periodo.',
-        action: vista('material'),
-      },
-      {
-        id: 'sv-picos',
-        anchor: '[aria-label="Picos acumulados"]',
-        title: 'Los picos',
-        content: 'Los restos de bobina que quedan por material. Los operarios los ven primero al elegir bobina, para gastarlos antes.',
-        siguiente: 'gestion',
-      },
-    ],
-    gestion: [
+    produccion: [
       {
         id: 'sv-informe',
         anchor: '#informe',
         title: 'Informe de turno',
         content: 'Piezas, consumo, merma, autocontroles e incidencias de cada puesto. Se descarga en CSV o se imprime en PDF.',
-        action: vista('gestion'),
+        action: vista('produccion'),
+        siguiente: 'calidad',
       },
+    ],
+    calidad: [
       {
-        id: 'sv-ordenes',
-        anchor: '#ordenes',
-        title: 'Gestión de órdenes',
-        content: 'Crea, lanza, completa o descarta órdenes desde aquí.',
+        id: 'sv-calidad',
+        anchor: A('sv-calidad'),
+        title: 'Los autocontroles',
+        content: 'Los últimos controles que han hecho los operarios, con sus medidas.',
+        action: vista('calidad'),
       },
       {
         id: 'sv-trazabilidad',
         anchor: A('sv-trazabilidad'),
         title: 'Trazabilidad ISO 9001',
         content: 'Elige una orden y verás su historial de eventos, que no se pueden modificar.',
+        action: vista('calidad&sub=trazabilidad'),
+        siguiente: 'paradas',
+      },
+    ],
+    paradas: [
+      {
+        id: 'sv-abiertas',
+        anchor: '[aria-label="Paradas abiertas ahora"]',
+        title: 'Lo que está parado ahora',
+        content: 'Los puestos parados en este momento, con el motivo y el tiempo que llevan.',
+        action: vista('paradas'),
+      },
+      {
+        id: 'sv-paradas',
+        anchor: '[aria-label="¿Por qué paramos?"]',
+        title: 'Por qué se para la planta',
+        content: 'El tiempo parado en el periodo, repartido por causa.',
+        action: vista('paradas'),
       },
       {
         id: 'sv-incidencias',
         anchor: '#incidencias',
         title: 'Incidencias de planta',
         content: 'Las incidencias reportadas, para revisarlas y resolverlas.',
+        siguiente: 'ordenes',
+      },
+    ],
+    ordenes: [
+      {
+        id: 'sv-entregas',
+        anchor: '[aria-label="¿Qué entregas están en peligro?"]',
+        title: 'Las entregas en peligro',
+        content:
+          'Lo que tardará cada orden, contando la cola de su puesto, frente a las horas de trabajo que quedan hasta su entrega. Primero las que van tarde. «En riesgo» quiere decir que va muy justa.',
+        action: vista('ordenes'),
+      },
+      {
+        id: 'sv-ordenes',
+        anchor: '#ordenes',
+        title: 'Gestión de órdenes',
+        content: 'Crea, lanza, completa o descarta órdenes desde aquí.',
+        siguiente: 'estadisticas',
+      },
+    ],
+    estadisticas: [
+      {
+        id: 'sv-oee',
+        anchor: '[aria-label^="¿De dónde sale"]',
+        title: '¿De dónde sale la eficiencia?',
+        content:
+          'Eficiencia = tiempo en marcha × velocidad × piezas buenas. La barra más corta frente a su objetivo es la que más resta.',
+        action: vista('estadisticas'),
+      },
+      {
+        id: 'sv-cuello',
+        anchor: '[aria-label="¿Qué puesto frena la planta?"]',
+        title: 'El cuello de botella',
+        content: 'La eficiencia de cada puesto frente al objetivo. Pulsa uno para ver su ficha.',
+        action: vista('estadisticas'),
+      },
+      {
+        id: 'sv-material-uso',
+        anchor: '[aria-label="¿Qué material se ha usado?"]',
+        title: 'Material y merma',
+        content: 'Los kilos y la merma de cada familia de material en las órdenes cerradas del periodo.',
+        action: vista('estadisticas&sub=material'),
+      },
+      {
+        id: 'sv-picos',
+        anchor: '[aria-label="Picos acumulados"]',
+        title: 'Los picos',
+        content: 'Los restos de bobina que quedan por material. Los operarios los ven primero al elegir bobina, para gastarlos antes.',
+        action: vista('estadisticas&sub=material'),
       },
       {
         id: 'sv-fin',
         title: 'Hasta aquí el supervisor',
         content:
-          'Puedes repetir este recorrido en cada pestaña con el botón «Tour» de arriba.\nPara ver otro rol, pulsa Salir y elige Operario, Materias Primas o Admin.',
+          'Puedes repetir este recorrido en cada sección con el botón «Tour» de arriba.\nPara ver otro rol, pulsa Salir y elige Operario, Materias Primas o Admin.',
       },
     ],
 

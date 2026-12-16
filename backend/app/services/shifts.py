@@ -67,6 +67,45 @@ def proximo_arranque(ahora: datetime) -> datetime:
     return arranque
 
 
+def _paradas_desde(desde: datetime):
+    """Paradas de fin de semana (vie 22:00 a dom 22:00, en UTC) desde el viernes anterior."""
+    local = desde.astimezone(TZ_PLANTA)
+    viernes = local.date() + timedelta(days=(4 - local.weekday()) % 7 - 7)
+    while True:
+        inicio = datetime.combine(viernes, time(22, 0), tzinfo=TZ_PLANTA)
+        fin = datetime.combine(viernes + timedelta(days=2), time(22, 0), tzinfo=TZ_PLANTA)
+        yield inicio.astimezone(UTC), fin.astimezone(UTC)
+        viernes += timedelta(days=7)
+
+
+def horas_laborables(desde: datetime, hasta: datetime) -> float:
+    """Horas de planta entre dos instantes, sin contar el fin de semana."""
+    a, b = ((t if t.tzinfo else t.replace(tzinfo=UTC)).astimezone(UTC) for t in (desde, hasta))
+    if b <= a:
+        return 0.0
+    segundos = (b - a).total_seconds()
+    for inicio, fin in _paradas_desde(a):
+        if inicio >= b:
+            break
+        segundos -= max((min(fin, b) - max(inicio, a)).total_seconds(), 0)
+    return segundos / 3600
+
+
+def sumar_horas_laborables(desde: datetime, horas: float) -> datetime:
+    """Instante en que se cumplen esas horas de planta, saltando los fines de semana."""
+    t = (desde if desde.tzinfo else desde.replace(tzinfo=UTC)).astimezone(UTC)
+    resto = timedelta(hours=horas)
+    for inicio, fin in _paradas_desde(t):
+        if fin <= t:
+            continue
+        if t < inicio:
+            if t + resto <= inicio:
+                break
+            resto -= inicio - t
+        t = fin
+    return t + resto
+
+
 def ventana_turno(fecha: datetime, turno: str) -> tuple[datetime, datetime]:
     """Inicio y fin (aware, horario de planta) del turno A/B/C de esa fecha.
 

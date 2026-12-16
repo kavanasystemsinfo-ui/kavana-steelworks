@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { crearTours } from '../lib/tours'
 import { MemoryRouter } from 'react-router-dom'
 import { SupervisorPage } from '../pages/SupervisorPage'
 import { reiniciarOpciones } from '../panel/opciones'
@@ -8,8 +9,8 @@ import { reiniciarOpciones } from '../panel/opciones'
 // La opción de costes se lee una vez por carga: cada prueba empieza de cero
 beforeEach(() => reiniciarOpciones())
 
-/** Las herramientas (informe, órdenes, trazabilidad, incidencias) viven en Gestión. */
-function renderPage(url = '/supervisor?vista=gestion') {
+/** Por defecto, Calidad · Trazabilidad: la pantalla que más pruebas tiene. */
+function renderPage(url = '/supervisor?vista=calidad&sub=trazabilidad') {
   return render(
     <MemoryRouter initialEntries={[url]}>
       <SupervisorPage />
@@ -228,17 +229,22 @@ const traceOP2 = fichaDe(
   { kg_por_bobina: [], personas: [] },
 )
 
-function stubApi(opts: { orders?: unknown; trace?: Record<string, unknown>; costes?: boolean } = {}) {
-  const { orders = ordersBody, trace = {}, costes = true } = opts
+function stubApi(
+  opts: { orders?: unknown; trace?: Record<string, unknown>; costes?: boolean; turno?: unknown; planta?: object } = {},
+) {
+  const { orders = ordersBody, trace = {}, costes = true, turno = turnoBody, planta = {} } = opts
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     if (url.includes('/supervisor/panel/opciones')) {
       return Promise.resolve({ ok: true, json: async () => ({ mostrar_costes: costes }) })
     }
     if (url.includes('/supervisor/planta')) {
-      return Promise.resolve({ ok: true, json: async () => ({ ...plantaBody, periodo: url.split('periodo=')[1] }) })
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ ...plantaBody, ...planta, periodo: url.split('periodo=')[1] }),
+      })
     }
     if (url.includes('/supervisor/turno')) {
-      return Promise.resolve({ ok: true, json: async () => turnoBody })
+      return Promise.resolve({ ok: true, json: async () => turno })
     }
     if (url.includes('/supervisor/panel/costes')) {
       return Promise.resolve({
@@ -327,25 +333,25 @@ describe('Panel de Supervisor (planta en un vistazo)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('un aviso de incidencia lleva a Gestión', async () => {
+  it('un aviso de incidencia lleva a Paradas', async () => {
     stubApi()
     const user = userEvent.setup()
 
     renderTurno()
     await user.click(await screen.findByRole('button', { name: 'Ver incidencia' }))
 
-    expect(screen.getByRole('link', { name: 'Gestión' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Paradas' })).toHaveAttribute('aria-current', 'page')
     vi.unstubAllGlobals()
   })
 
-  it('T-094: el panel de turno tiene "+ Nueva orden" y abre el formulario en Gestión', async () => {
+  it('T-094: el panel de turno tiene "+ Nueva orden" y abre el formulario en Órdenes', async () => {
     stubApi()
     const user = userEvent.setup()
 
     renderTurno()
     await user.click(await screen.findByRole('button', { name: '+ Nueva orden' }))
 
-    expect(screen.getByRole('link', { name: 'Gestión' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Órdenes' })).toHaveAttribute('aria-current', 'page')
     // El formulario ya está abierto (su botón pasa a "Cerrar") y se puede crear la orden
     expect(await screen.findByRole('button', { name: 'Crear orden' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument()
@@ -365,33 +371,34 @@ describe('Panel de Supervisor (planta en un vistazo)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('la vista de costes vive en su pestaña, con el €/kg del backend', async () => {
+  it('los costes viven en Estadísticas, con el €/kg del backend', async () => {
     stubApi()
     const user = userEvent.setup()
 
     renderTurno()
 
-    // En la pestaña Turno no aparece la vista de costes
-    expect(screen.getByRole('link', { name: 'Turno' })).toHaveAttribute('aria-current', 'page')
+    // En vivo no aparece la vista de costes
+    expect(screen.getByRole('link', { name: 'En vivo' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByText('Cuánto cuesta producir')).not.toBeInTheDocument()
 
-    await user.click(await screen.findByRole('link', { name: 'Costes' }))
+    await user.click(screen.getByRole('link', { name: 'Estadísticas' }))
+    await user.click(await screen.findByRole('button', { name: 'Costes' }))
 
-    expect(screen.getByRole('link', { name: 'Costes' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Costes' })).toHaveAttribute('aria-pressed', 'true')
     const titulo = await screen.findByText('Coste por kilo')
     expect(titulo.closest('article')).toHaveTextContent('3,20')
     expect(screen.getByRole('button', { name: 'Exportar informe' })).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 
-  it('sin costes activados no hay pestaña Costes: el enlace cae en Material, con kilos y merma y sin euros', async () => {
+  it('sin costes activados no hay sub-pestaña Costes: el enlace cae en Material, sin euros', async () => {
     stubApi({ costes: false })
 
-    renderPage('/supervisor?vista=costes')
+    renderPage('/supervisor?vista=estadisticas&sub=costes')
 
     expect(await screen.findByText('Material y merma')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Material' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('link', { name: 'Costes' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Material' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: 'Costes' })).not.toBeInTheDocument()
     expect(await screen.findByText('Kilos transformados')).toBeInTheDocument()
     const cuerpo = document.body.textContent ?? ''
     expect(cuerpo).not.toContain('€')
@@ -399,39 +406,38 @@ describe('Panel de Supervisor (planta en un vistazo)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('con costes activados aparecen las dos pestañas, Material y Costes', async () => {
+  it('con costes activados aparecen las sub-pestañas Material y Costes', async () => {
     stubApi({ costes: true })
 
-    renderTurno()
+    renderPage('/supervisor?vista=estadisticas')
 
-    expect(await screen.findByRole('link', { name: 'Costes' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Material' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Costes' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Material' })).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 
-  it('abre la vista pedida en la URL: Planta con su frase de estado', async () => {
+  it('abre la vista pedida en la URL: Estadísticas con su frase de estado', async () => {
     stubApi()
 
-    render(
-      <MemoryRouter initialEntries={['/supervisor?vista=planta']}>
-        <SupervisorPage />
-      </MemoryRouter>,
-    )
+    renderPage('/supervisor?vista=estadisticas')
 
-    expect(screen.getByRole('link', { name: 'Planta' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Estadísticas' })).toHaveAttribute('aria-current', 'page')
     const estado = await screen.findByRole('region', { name: 'Estado' })
     expect(estado).toHaveTextContent('Eficiencia 69 %, mejorando, pero 6 puntos por debajo del objetivo')
     expect(estado).toHaveTextContent('paradas por falta de material')
     expect(estado).toHaveTextContent('El cuello de botella es PUNZ-1 (58 %)')
     expect(screen.getByText('Entregas a tiempo').closest('article')).toHaveTextContent('Tarde: 2591, 2594, 2598')
     expect(screen.getByRole('region', { name: '¿Qué puesto frena la planta?' })).toHaveTextContent('PUNZ-1')
+    // Las paradas y las entregas tienen su propia sección
+    expect(screen.queryByRole('region', { name: '¿Por qué paramos?' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '¿Qué entregas están en peligro?' })).not.toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 
-  it('Planta cambia de periodo con el selector', async () => {
+  it('las estadísticas cambian de periodo con el selector', async () => {
     stubApi()
     const user = userEvent.setup()
-    renderPage('/supervisor?vista=planta')
+    renderPage('/supervisor?vista=estadisticas')
 
     await screen.findByRole('region', { name: 'Estado' })
     await user.click(screen.getByRole('button', { name: 'Hoy' }))
@@ -460,7 +466,7 @@ describe('Panel de Supervisor (planta en un vistazo)', () => {
   it('muestra el informe de turno por puesto con totales', async () => {
     stubApi()
 
-    renderPage()
+    renderPage('/supervisor?vista=produccion')
 
     expect(await screen.findByText('DOBL-1')).toBeInTheDocument()
     expect(screen.getByText('(1 NOK)')).toBeInTheDocument()
@@ -477,6 +483,131 @@ describe('Panel de Supervisor (planta en un vistazo)', () => {
     }))
     renderTurno()
     expect(await screen.findByText(/No se pudo cargar el turno/)).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('Secciones del panel (T-194)', () => {
+  it('el menú tiene seis secciones, una por pregunta', () => {
+    stubApi()
+    renderTurno()
+
+    const menu = screen.getByRole('navigation', { name: 'Vistas del panel' })
+    expect(within(menu).getAllByRole('link').map((a) => a.textContent)).toEqual([
+      'En vivo', 'Producción', 'Calidad', 'Paradas', 'Órdenes', 'Estadísticas',
+    ])
+    vi.unstubAllGlobals()
+  })
+
+  it('la ficha de un puesto se abre sin cambiar de sección y Volver regresa', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    renderTurno()
+
+    await user.click(await screen.findByRole('button', { name: 'Ver la ficha de PUNZ-1' }))
+
+    expect(screen.getByRole('link', { name: 'En vivo' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('region', { name: 'Puestos ahora' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '← Volver' }))
+    expect(await screen.findByRole('region', { name: 'Puestos ahora' })).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('Paradas enseña las abiertas ahora y por qué se para', async () => {
+    stubApi()
+    renderPage('/supervisor?vista=paradas')
+
+    const abiertas = await screen.findByRole('region', { name: 'Paradas abiertas ahora' })
+    expect(abiertas).toHaveTextContent('PUNZ-1')
+    expect(abiertas).toHaveTextContent('Falta de material')
+    expect(abiertas).toHaveTextContent('23 min')
+    expect(abiertas).not.toHaveTextContent('CORTE-1')
+    expect(await screen.findByRole('region', { name: '¿Por qué paramos?' })).toHaveTextContent('avería')
+    vi.unstubAllGlobals()
+  })
+
+  it('Órdenes junta las entregas en peligro y la gestión de órdenes', async () => {
+    stubApi()
+    renderPage('/supervisor?vista=ordenes')
+
+    expect(await screen.findByRole('region', { name: '¿Qué entregas están en peligro?' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Gestión de órdenes' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Incidencias de planta' })).not.toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('si ninguna orden va tarde, no dice que primero salen las que van tarde', async () => {
+    const aTiempo = turnoBody.ordenes.map((o) => ({ ...o, estado: 'a_tiempo' }))
+    stubApi({ turno: { ...turnoBody, ordenes: aTiempo }, planta: { ordenes: aTiempo } })
+    const user = userEvent.setup()
+    renderTurno()
+
+    const enCurso = await screen.findByRole('region', { name: 'Órdenes en curso' })
+    expect(enCurso).toHaveTextContent('Ninguna va tarde. Primero la que menos margen tiene')
+    expect(enCurso).not.toHaveTextContent('Primero las que van tarde')
+
+    await user.click(screen.getByRole('link', { name: 'Órdenes' }))
+    const entregas = await screen.findByRole('region', { name: '¿Qué entregas están en peligro?' })
+    expect(entregas).toHaveTextContent('Ninguna va tarde. Primero la que menos margen tiene')
+    vi.unstubAllGlobals()
+  })
+
+  it('si alguna orden va tarde, dice que esas salen primero', async () => {
+    stubApi({ planta: { ordenes: turnoBody.ordenes } })
+    const user = userEvent.setup()
+    renderTurno()
+
+    const enCurso = await screen.findByRole('region', { name: 'Órdenes en curso' })
+    expect(enCurso).toHaveTextContent('Primero las que van tarde')
+
+    await user.click(screen.getByRole('link', { name: 'Órdenes' }))
+    const entregas = await screen.findByRole('region', { name: '¿Qué entregas están en peligro?' })
+    expect(entregas).toHaveTextContent('Primero las que van tarde')
+    vi.unstubAllGlobals()
+  })
+
+  it('las horas de trabajo se enseñan en horas, no en días de calendario', async () => {
+    const larga = { ...turnoBody.ordenes[0], estado: 'a_tiempo', horas_faltan: 30, horas_quedan: 117 }
+    stubApi({ planta: { ordenes: [larga] } })
+    renderPage('/supervisor?vista=ordenes')
+
+    const entregas = await screen.findByRole('region', { name: '¿Qué entregas están en peligro?' })
+    expect(entregas).toHaveTextContent('Tardará / quedan')
+    expect(entregas).toHaveTextContent('30 h / 117 h')
+    expect(entregas).toHaveTextContent('contando la cola de su puesto')
+    vi.unstubAllGlobals()
+  })
+
+  it('el tour cuenta lo que hay ahora en En vivo, Paradas y Órdenes', async () => {
+    const tours = crearTours({ ir: () => {} })
+    const paso = (clave: string, id: string) => tours[clave]!.find((p) => p.id === id)!
+
+    expect(paso('vivo', 'sv-puestos').content).toContain('Conforme o No conforme')
+    expect(tours.paradas![0]!.id).toBe('sv-abiertas')
+    expect(paso('ordenes', 'sv-entregas').content).toContain('Primero las que van tarde')
+
+    // Los pasos nuevos apuntan a algo que está en pantalla
+    stubApi()
+    const user = userEvent.setup()
+    renderTurno()
+    await screen.findByRole('region', { name: 'Órdenes en curso' })
+    expect(document.querySelector(paso('vivo', 'sv-en-curso').anchor as string)).not.toBeNull()
+    await user.click(screen.getByRole('link', { name: 'Paradas' }))
+    await screen.findByRole('region', { name: 'Paradas abiertas ahora' })
+    expect(document.querySelector(paso('paradas', 'sv-abiertas').anchor as string)).not.toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  it('Calidad abre en los controles y la trazabilidad va en su sub-pestaña', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    renderPage('/supervisor?vista=calidad')
+
+    expect(screen.getByRole('heading', { name: 'Autocontroles de calidad' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Trazabilidad ISO 9001' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Trazabilidad' }))
+    expect(screen.getByRole('heading', { name: 'Trazabilidad ISO 9001' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Autocontroles de calidad' })).not.toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 })
@@ -632,7 +763,7 @@ describe('Incidencias de planta en el Supervisor (spec 04 §3.3)', () => {
         Promise.resolve({ ok: true, json: async () => ({ success: true, incidencias: [incidenciaDemo] }) }),
       ),
     )
-    renderPage()
+    renderPage('/supervisor?vista=paradas')
 
     expect(await screen.findByText('Incidencias de planta')).toBeInTheDocument()
     expect(screen.getByText('Atasco de bobina en la cizalla')).toBeInTheDocument()
@@ -649,7 +780,7 @@ describe('Incidencias de planta en el Supervisor (spec 04 §3.3)', () => {
       ),
       false,
     )
-    renderPage()
+    renderPage('/supervisor?vista=paradas')
 
     await screen.findByText('Atasco de bobina en la cizalla')
     await user.click(screen.getByRole('button', { name: /resolver/i }))
@@ -680,7 +811,7 @@ describe('Incidencias de planta en el Supervisor (spec 04 §3.3)', () => {
         })
       }),
     )
-    renderPage()
+    renderPage('/supervisor?vista=paradas')
 
     await screen.findByText('Atasco de bobina en la cizalla')
     await user.click(screen.getByRole('button', { name: /resolver/i }))
@@ -711,7 +842,7 @@ describe('Incidencias de planta en el Supervisor (spec 04 §3.3)', () => {
         }),
       ),
     )
-    renderPage()
+    renderPage('/supervisor?vista=paradas')
 
     expect(
       await screen.findByAltText(/evidencia de atasco de bobina/i),

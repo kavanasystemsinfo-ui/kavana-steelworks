@@ -730,6 +730,21 @@ export interface PanelPlanta {
   objetivos: Objetivos
 }
 
+export interface MedidaControl {
+  cota: string
+  valor: number | string | boolean
+  nominal: number | null
+  tol_mas: number | null
+  tol_menos: number | null
+  conforme: boolean
+}
+
+export interface ControlSesion {
+  conforme: boolean
+  notas: string | null
+  medidas: MedidaControl[]
+}
+
 /** Ficha de un puesto (GET /supervisor/puestos/{codigo}/ficha). */
 export interface EventoSesion {
   hora: string
@@ -739,6 +754,7 @@ export interface EventoSesion {
   bobina: string | null
   kg_material: number | null
   nota: string | null
+  control?: ControlSesion | null
 }
 
 export interface SesionPuesto {

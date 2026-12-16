@@ -42,26 +42,26 @@ describe('componentes del panel de mando', () => {
 })
 
 describe('PanelLayout', () => {
-  it('marca la pestaña activa y avisa al cambiar de vista', async () => {
+  it('marca la sección activa y avisa al cambiar de vista', async () => {
     const onVista = vi.fn()
     const user = userEvent.setup()
     render(
-      <PanelLayout vista="turno" onVista={onVista} onModoTv={() => {}}>
+      <PanelLayout vista="vivo" onVista={onVista} onModoTv={() => {}}>
         <p>contenido</p>
       </PanelLayout>,
     )
 
-    expect(screen.getByRole('link', { name: 'Turno' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: 'Costes' })).not.toHaveAttribute('aria-current')
-    expect(screen.getByRole('link', { name: 'Costes' })).toHaveAttribute('href', '?vista=costes')
+    expect(screen.getByRole('link', { name: 'En vivo' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Calidad' })).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('link', { name: 'Calidad' })).toHaveAttribute('href', '?vista=calidad')
 
-    await user.click(screen.getByRole('link', { name: 'Costes' }))
-    expect(onVista).toHaveBeenCalledWith('costes')
+    await user.click(screen.getByRole('link', { name: 'Calidad' }))
+    expect(onVista).toHaveBeenCalledWith('calidad')
   })
 
-  it('una vista desconocida en la URL abre Turno', () => {
-    expect(vistaDeUrl('costes')).toBe('costes')
-    expect(vistaDeUrl('cualquiera')).toBe('turno')
-    expect(vistaDeUrl(null)).toBe('turno')
+  it('una vista desconocida en la URL abre En vivo', () => {
+    expect(vistaDeUrl('paradas')).toBe('paradas')
+    expect(vistaDeUrl('cualquiera')).toBe('vivo')
+    expect(vistaDeUrl(null)).toBe('vivo')
   })
 })

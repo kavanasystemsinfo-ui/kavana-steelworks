@@ -89,6 +89,52 @@ describe('Ficha de puesto', () => {
     expect(within(tabla).getByText('B-1')).toBeInTheDocument()
   })
 
+  it('un control de calidad dice en color si es conforme y al pulsar enseña las cotas', async () => {
+    const control = (hora: string, conforme: boolean, valor: number) => ({
+      hora, accion: 'quality_check', texto: 'Control de calidad', cantidad: 0, bobina: null,
+      kg_material: null, nota: null,
+      control: {
+        conforme,
+        notas: null,
+        medidas: [
+          { cota: 'Espesor', valor, nominal: 1.5, tol_mas: 0.1, tol_menos: 0.1, conforme },
+          { cota: 'Fisuras', valor: 'OK', nominal: null, tol_mas: null, tol_menos: null, conforme: true },
+        ],
+      },
+    })
+    const conControl = {
+      ...ficha,
+      sesiones: [
+        {
+          ...ficha.sesiones[0],
+          eventos: [
+            control('2026-10-28T09:15:00+00:00', true, 1.52),
+            control('2026-10-28T09:30:00+00:00', false, 1.72),
+          ],
+        },
+        ficha.sesiones[1],
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => conControl })))
+    render(<FichaPuesto codigo="PERF-1" onVolver={() => {}} />)
+    await screen.findByText('2 sesiones')
+    await userEvent.click(screen.getByRole('button', { name: /Ana/ }))
+
+    const tabla = screen.getByRole('table', { name: /sesión de Ana/ })
+    expect(within(tabla).getByText('Conforme')).toHaveClass('text-p-ok')
+    expect(within(tabla).getByText('No conforme')).toHaveClass('text-p-mal')
+    expect(within(tabla).queryByText('—')).toBeNull()
+    expect(screen.queryByRole('table', { name: /Cotas del control/ })).toBeNull()
+
+    await userEvent.click(within(tabla).getByRole('button', { name: /No conforme/ }))
+
+    const cotas = screen.getByRole('table', { name: /Cotas del control/ })
+    expect(within(cotas).getByText('1,72')).toBeInTheDocument()
+    expect(within(cotas).getByText('1,5')).toBeInTheDocument()
+    expect(within(cotas).getByText('±0,1')).toBeInTheDocument()
+    expect(within(cotas).getByText('Mal')).toHaveClass('text-p-mal')
+  })
+
   it('pide otra vez la ficha al cambiar de periodo y avisa del error', async () => {
     const mock = vi
       .fn()

@@ -40,10 +40,12 @@ from app.models.parada import MOTIVOS_PARADA
 from app.services.alertas import alertas
 from app.services.objetivos import objetivos_tenant
 from app.services.paradas import paradas_abiertas_por_puesto, paradas_en
+from app.services.plazos import horas_previstas
 from app.services.puestos import ESTADOS_INCIDENCIA_ABIERTA, estado_puestos
 from app.services.shifts import (
     TZ_PLANTA,
     en_horario_laboral,
+    horas_laborables,
     proximo_arranque,
     semana_produccion,
 )
@@ -86,6 +88,11 @@ def ventana_turno(ahora: datetime) -> tuple[str, datetime, datetime]:
 def _cant(valor) -> str:
     """Cantidad redondeada y con punto de miles (es-ES): 418,341 kg -> "418"; 12500 -> "12.500"."""
     return f"{round(float(valor)):,}".replace(",", ".")
+
+
+def _horas(valor: float) -> str:
+    """Horas con coma decimal (es-ES): 16.4 -> "16,4"."""
+    return f"{valor:g}".replace(".", ",")
 
 
 def _minutos(desde: datetime, hasta: datetime) -> float:
@@ -346,6 +353,7 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
 
     # --- Órdenes en curso ------------------------------------------------------
     ordenes = []
+    previstas = horas_previstas(db, tenant_id)
     for orden in db.scalars(
         select(Order)
         .where(Order.tenant_id == tenant_id, Order.estado == "active")
@@ -356,17 +364,13 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
         if not abiertas:
             continue
         actual = next((ln for ln in abiertas if ln.estado == "in_progress"), abiertas[0])
-        horas_faltan = 0.0
-        sin_ritmo = False
-        for ln in abiertas:
-            r = ritmo(ln.workstation_id)
-            pendiente = float((ln.total_quantity or 0) - (ln.produced_quantity or 0))
-            if r is None:
-                sin_ritmo = True
-            else:
-                horas_faltan += max(pendiente, 0) / r
+        horas_faltan = previstas[orden.id]
+        sin_ritmo = horas_faltan is None
         entrega = _utc(orden.fecha_entrega) if orden.fecha_entrega else None
-        horas_quedan = (entrega - ahora).total_seconds() / 3600 if entrega else None
+        horas_quedan = None
+        if entrega:
+            # Negativas si la fecha ya pasó
+            horas_quedan = horas_laborables(ahora, entrega) - horas_laborables(entrega, ahora)
         if entrega is None or sin_ritmo:
             estado = "sin_plazo" if entrega is None else "sin_ritmo"
         elif horas_quedan <= 0 or horas_faltan > horas_quedan:
@@ -394,7 +398,15 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
             }
         )
     prioridad_orden = {"retraso": 0, "en_riesgo": 1, "a_tiempo": 2, "sin_ritmo": 3, "sin_plazo": 4}
-    ordenes.sort(key=lambda o: prioridad_orden[o["estado"]])
+
+
+    def urgencia(o):
+        """Por estado y, dentro de cada uno, la que menos margen tiene primero."""
+        faltan, quedan = o["horas_faltan"], o["horas_quedan"]
+        margen = quedan - faltan if faltan is not None and quedan is not None else float("inf")
+        return prioridad_orden[o["estado"]], margen
+
+    ordenes.sort(key=urgencia)
 
     # --- Pendiente de actuar ---------------------------------------------------
     pendientes = []
@@ -431,8 +443,9 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
                     "titulo": f"Orden {o['numero']} "
                     + ("va con retraso" if o["estado"] == "retraso" else "en riesgo"),
                     "detalle": (
-                        f"Necesita {o['horas_faltan']:g} h de trabajo y quedan "
-                        f"{max(o['horas_quedan'], 0):g} h hasta la entrega."
+                        f"Tardará {_horas(o['horas_faltan'])} h contando la cola de su puesto "
+                        f"y quedan {_horas(max(o['horas_quedan'], 0))} h de trabajo "
+                        "hasta la entrega."
                     ),
                     "minutos": None,
                     "accion": "orden",

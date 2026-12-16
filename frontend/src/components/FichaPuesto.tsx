@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
-import type { FichaPuesto as Ficha, PeriodoPlanta, SesionPuesto } from '../lib/api'
+import type {
+  ControlSesion,
+  EventoSesion,
+  FichaPuesto as Ficha,
+  MedidaControl,
+  PeriodoPlanta,
+  SesionPuesto,
+} from '../lib/api'
 import { fechaYHoraPlanta } from '../lib/tiempo'
 import { fmtDuracion, fmtNum, horaPlanta } from '../panel/formato'
 import type { Tono } from '../panel/tokens'
@@ -35,6 +42,111 @@ function diaYHora(iso: string): string {
   const { fecha } = fechaYHoraPlanta(new Date(iso))
   const d = new Date(`${fecha}T12:00:00Z`)
   return `${DIAS[d.getUTCDay()]} ${d.getUTCDate()} · ${horaPlanta(iso)}`
+}
+
+/** Medida tal como la apuntó el operario: número, o bien/mal en los controles visuales. */
+function fmtMedida(valor: MedidaControl['valor']): string {
+  if (typeof valor === 'number') return valor.toLocaleString('es-ES', { maximumFractionDigits: 3 })
+  if (valor === 'OK' || valor === true) return 'Bien'
+  if (valor === 'NOK' || valor === false) return 'Mal'
+  return String(valor)
+}
+
+function fmtTolerancia(mas: number | null, menos: number | null): string {
+  if (mas === null && menos === null) return ''
+  if (mas === menos) return `±${fmtMedida(mas ?? 0)}`
+  return `+${fmtMedida(mas ?? 0)} / −${fmtMedida(menos ?? 0)}`
+}
+
+function TablaCotas({ control }: { control: ControlSesion }) {
+  return (
+    <div className="bg-p-tarjeta border border-p-borde rounded-[10px] px-3 py-2">
+      {control.notas && <p className="m-0 mb-1 text-xs text-p-texto2">{control.notas}</p>}
+      <table className="w-full text-sm border-collapse" aria-label="Cotas del control">
+        <thead>
+          <tr className="text-left text-xs uppercase tracking-wide text-p-etiqueta">
+            <th className="py-1 pr-3 font-semibold">Cota</th>
+            <th className="py-1 pr-3 font-semibold text-right">Medido</th>
+            <th className="py-1 pr-3 font-semibold text-right">Nominal</th>
+            <th className="py-1 pr-3 font-semibold text-right">Tolerancia</th>
+            <th className="py-1 font-semibold">Resultado</th>
+          </tr>
+        </thead>
+        <tbody>
+          {control.medidas.map((m) => (
+            <tr key={m.cota} className="border-t border-p-linea">
+              <td className="py-1 pr-3">{m.cota}</td>
+              <td className="py-1 pr-3 text-right font-semibold">{fmtMedida(m.valor)}</td>
+              <td className="py-1 pr-3 text-right">
+                {m.nominal === null ? '' : fmtMedida(m.nominal)}
+              </td>
+              <td className="py-1 pr-3 text-right">{fmtTolerancia(m.tol_mas, m.tol_menos)}</td>
+              <td className={`py-1 font-bold ${m.conforme ? 'text-p-ok' : 'text-p-mal'}`}>
+                {m.conforme ? 'Bien' : 'Mal'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** Un registro de la sesión. El control de calidad enseña su resultado y, al pulsarlo,
+ *  las cotas que rellenó el operario. */
+function FilaEvento({ e }: { e: EventoSesion }) {
+  const [verCotas, setVerCotas] = useState(false)
+  const cantidad =
+    e.accion === 'scrap'
+      ? `${fmtNum(e.cantidad, 1)} kg`
+      : e.accion === 'produce'
+        ? `${fmtNum(e.cantidad)} piezas`
+        : null
+  // Un control o una parada no llevan piezas ni bobina
+  const soloTexto = cantidad === null && !e.bobina
+  return (
+    <>
+      <tr className="border-t border-p-linea">
+        <td className="py-1.5 pr-3 whitespace-nowrap">{horaPlanta(e.hora)}</td>
+        <td className="py-1.5 pr-3" colSpan={soloTexto && !e.control ? 3 : 1}>
+          {e.texto}
+          {e.nota && <span className="text-p-etiqueta"> · {e.nota}</span>}
+        </td>
+        {e.control ? (
+          <td className="py-1.5 pl-6" colSpan={2}>
+            <button
+              type="button"
+              className="inline-flex items-center gap-2 cursor-pointer"
+              aria-expanded={verCotas}
+              onClick={() => setVerCotas(!verCotas)}
+            >
+              <Pastilla tono={e.control.conforme ? 'ok' : 'mal'}>
+                {e.control.conforme ? 'Conforme' : 'No conforme'}
+              </Pastilla>
+              <span className="text-xs text-p-texto2 underline">
+                {verCotas ? 'Ocultar cotas' : 'Ver cotas'}
+              </span>
+            </button>
+          </td>
+        ) : (
+          !soloTexto && (
+            <>
+              <td className="py-1.5 pr-3 text-right">{cantidad ?? '—'}</td>
+              <td className="py-1.5">{e.bobina ?? '—'}</td>
+            </>
+          )
+        )}
+      </tr>
+      {e.control && verCotas && (
+        <tr>
+          <td />
+          <td colSpan={3} className="pb-2">
+            <TablaCotas control={e.control} />
+          </td>
+        </tr>
+      )}
+    </>
+  )
 }
 
 function Sesion({
@@ -92,21 +204,7 @@ function Sesion({
             </thead>
             <tbody>
               {s.eventos.map((e, i) => (
-                <tr key={`${e.hora}-${i}`} className="border-t border-p-linea">
-                  <td className="py-1.5 pr-3 whitespace-nowrap">{horaPlanta(e.hora)}</td>
-                  <td className="py-1.5 pr-3">
-                    {e.texto}
-                    {e.nota && <span className="text-p-etiqueta"> · {e.nota}</span>}
-                  </td>
-                  <td className="py-1.5 pr-3 text-right">
-                    {e.accion === 'scrap'
-                      ? `${fmtNum(e.cantidad, 1)} kg`
-                      : e.accion === 'produce'
-                        ? `${fmtNum(e.cantidad)} piezas`
-                        : '—'}
-                  </td>
-                  <td className="py-1.5">{e.bobina ?? '—'}</td>
-                </tr>
+                <FilaEvento key={`${e.hora}-${i}`} e={e} />
               ))}
             </tbody>
           </table>
@@ -145,7 +243,7 @@ export function FichaPuesto({ codigo, onVolver }: { codigo: string; onVolver: ()
         onClick={onVolver}
         className="self-start min-h-[40px] px-3 rounded-[8px] border border-p-borde bg-p-tarjeta text-sm font-semibold cursor-pointer hover:bg-p-linea"
       >
-        ← Volver a la planta
+        ← Volver
       </button>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="m-0 text-[26px] font-bold tracking-tight">

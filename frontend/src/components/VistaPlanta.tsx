@@ -1,25 +1,11 @@
-import { useEffect, useState } from 'react'
-import { api } from '../lib/api'
-import type { PanelPlanta, PeriodoPlanta } from '../lib/api'
-import { FichaPuesto } from './FichaPuesto'
+import { useState } from 'react'
+import type { PeriodoPlanta } from '../lib/api'
 import { TablaPuestos } from './TablaPuestos'
-import { fmtDuracion, fmtEntrega, fmtNum, plural } from '../panel/formato'
+import { fmtDuracion, fmtNum, plural } from '../panel/formato'
 import { GraficoLinea } from '../panel/GraficoLinea'
 import { CLASES_TONO, type Tono } from '../panel/tokens'
-import { ESTADO_ORDEN } from '../panel/turno'
+import { NOMBRE, PERIODOS, usePlanta } from '../panel/planta'
 import { EstadoBanner, KpiCard, Pastilla, Seccion, Selector } from '../panel/ui'
-
-const PERIODOS: { valor: PeriodoPlanta; texto: string }[] = [
-  { valor: 'hoy', texto: 'Hoy' },
-  { valor: 'semana', texto: 'Esta semana' },
-  { valor: '8semanas', texto: 'Últimas 8 semanas' },
-]
-
-const NOMBRE: Record<PeriodoPlanta, { este: string; anterior: string; corto: string }> = {
-  hoy: { este: 'hoy', anterior: 'el día laborable anterior a esta hora', corto: 'día anterior' },
-  semana: { este: 'esta semana', anterior: 'la semana pasada a esta hora', corto: 'sem. pasada' },
-  '8semanas': { este: 'en 8 semanas', anterior: 'las 8 semanas anteriores', corto: 'periodo anterior' },
-}
 
 /** Tono de una eficiencia frente a su objetivo: en objetivo, a menos de 10 puntos, o lejos. */
 const tonoObjetivo = (valor: number, objetivo: number): Tono =>
@@ -61,45 +47,19 @@ function BarraObjetivo({
   )
 }
 
-/** Vista Planta del panel de mando: para el jefe de planta o el CTO, cómo
- *  evoluciona la eficiencia, dónde se pierde y qué entregas peligran.
- */
-export function VistaPlanta({
-  puesto = null,
-  onPuesto,
-}: {
-  /** Puesto cuya ficha se enseña (viene de la URL); sin puesto, la vista Planta. */
-  puesto?: string | null
-  onPuesto?: (codigo: string | null) => void
-}) {
+/** Estadísticas · Eficiencia: cómo evoluciona, dónde se pierde y qué puesto frena. */
+export function VistaPlanta({ onPuesto }: { onPuesto?: (codigo: string) => void }) {
   const [periodo, setPeriodo] = useState<PeriodoPlanta>('semana')
-  const [datos, setDatos] = useState<PanelPlanta | null>(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let vivo = true
-    setError('')
-    api
-      .getPlanta(periodo)
-      .then((d) => vivo && setDatos(d))
-      .catch((e) => vivo && setError(e instanceof Error ? e.message : 'Error de conexión'))
-    return () => {
-      vivo = false
-    }
-  }, [periodo])
-
-  if (puesto) {
-    return <FichaPuesto codigo={puesto} onVolver={() => onPuesto?.(null)} />
-  }
+  const { datos, error } = usePlanta(periodo)
 
   const cabecera = (
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <h1 className="m-0 text-[26px] font-bold tracking-tight">Cómo va la planta</h1>
+      <h1 className="m-0 text-[26px] font-bold tracking-tight">Eficiencia de la planta</h1>
       <Selector opciones={PERIODOS} valor={periodo} onCambio={setPeriodo} etiqueta="Periodo" />
     </div>
   )
 
-  if (!datos || datos.periodo !== periodo) {
+  if (!datos) {
     return (
       <>
         {cabecera}
@@ -198,8 +158,6 @@ export function VistaPlanta({
 
   const tendencia = d.tendencia.map((t) => ({ etiqueta: t.semana, valor: t.oee }))
   const conDatos = tendencia.filter((t) => t.valor !== null)
-  const maxParada = Math.max(1, ...d.paradas.por_causa.map((c) => c.minutos))
-  const enPeligro = d.ordenes.filter((o) => o.estado !== 'a_tiempo').length
 
   return (
     <>
@@ -327,35 +285,6 @@ export function VistaPlanta({
         </Seccion>
 
         <Seccion
-          titulo="¿Por qué paramos?"
-          subtitulo={
-            d.paradas.minutos
-              ? `${fmtDuracion(d.paradas.minutos)} parados ${n.este}, por causa.`
-              : `Sin paradas registradas ${n.este}.`
-          }
-        >
-          {d.paradas.por_causa.length > 0 && (
-            <div className="flex flex-col gap-3">
-              {d.paradas.por_causa.map((c, i) => (
-                <div key={c.causa} className="grid grid-cols-[140px_1fr_auto] items-center gap-3 text-sm">
-                  <span className="first-letter:uppercase">{c.causa}</span>
-                  <div className="h-3 rounded bg-p-linea">
-                    <div
-                      className={`h-full rounded ${i === 0 ? 'bg-p-mal' : 'bg-p-aviso'}`}
-                      style={{ width: `${(c.minutos / maxParada) * 100}%` }}
-                    />
-                  </div>
-                  <span className="font-bold whitespace-nowrap">
-                    {fmtDuracion(c.minutos)}{' '}
-                    <span className="font-normal text-p-etiqueta">{fmtNum(c.pct)} %</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </Seccion>
-
-        <Seccion
           titulo="¿Qué puesto frena la planta?"
           subtitulo={`Eficiencia de cada puesto ${n.este}. La raya negra es el objetivo (${fmtNum(obj.oee)} %).`}
         >
@@ -401,67 +330,6 @@ export function VistaPlanta({
         )}
       </Seccion>
 
-      <Seccion
-        titulo="¿Qué entregas están en peligro?"
-        subtitulo="Horas de trabajo que le faltan a cada orden frente a las horas que quedan hasta su entrega."
-        accion={
-          <span className="text-[13px] text-p-etiqueta">
-            {enPeligro
-              ? `${plural(enPeligro, 'orden en peligro', 'órdenes en peligro')} de ${fmtNum(d.ordenes.length)}`
-              : 'Todas a tiempo'}
-          </span>
-        }
-      >
-        {d.ordenes.length === 0 ? (
-          <p className="m-0 text-sm text-p-texto2">No hay órdenes activas con fecha de entrega y ritmo.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-p-etiqueta">
-                  <th className="py-2 pr-3 font-semibold">Orden</th>
-                  <th className="py-2 pr-3 font-semibold">Producto</th>
-                  <th className="py-2 pr-3 font-semibold">Entrega</th>
-                  <th className="py-2 pr-3 font-semibold min-w-[220px]">Le faltan / quedan</th>
-                  <th className="py-2 font-semibold">Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.ordenes.map((o) => {
-                  const e = ESTADO_ORDEN[o.estado]
-                  const faltan = o.horas_faltan ?? 0
-                  const quedan = Math.max(o.horas_quedan ?? 0, 0)
-                  return (
-                    <tr key={o.numero} className="border-t border-p-linea">
-                      <td className="py-2.5 pr-3 font-bold">{o.numero}</td>
-                      <td className="py-2.5 pr-3 text-p-texto2">{o.producto ?? '—'}</td>
-                      <td className="py-2.5 pr-3 text-p-texto2 whitespace-nowrap">
-                        {o.entrega ? fmtEntrega(o.entrega) : 'Sin fecha'}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <div className="flex items-center gap-3">
-                          <div className="flex-1 h-2 rounded-full bg-p-linea">
-                            <div
-                              className={`h-full rounded-full ${CLASES_TONO[e.tono].solido}`}
-                              style={{ width: `${quedan > 0 ? Math.min((faltan / quedan) * 100, 100) : 100}%` }}
-                            />
-                          </div>
-                          <span className="text-xs text-p-etiqueta whitespace-nowrap">
-                            {fmtDuracion(faltan * 60)} / {fmtDuracion(quedan * 60)}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-2.5">
-                        <Pastilla tono={e.tono}>{e.texto}</Pastilla>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Seccion>
     </>
   )
 }

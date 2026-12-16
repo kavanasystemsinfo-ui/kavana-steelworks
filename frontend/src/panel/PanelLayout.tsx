@@ -11,7 +11,7 @@ import { VISTAS, type Vista } from './vistas'
 
 const HORARIO_TURNO = { A: '06:00–14:00', B: '14:00–22:00', C: '22:00–06:00' } as const
 
-/** Marco del panel de mando: pestañas por pregunta (Turno, Planta, Costes),
+/** Marco del panel de mando: una sección por pregunta del supervisor,
  *  turno y hora siempre a la vista y acceso al modo TV. Fondo claro y fuente
  *  Inter solo aquí: el resto de la aplicación conserva su estilo.
  */
@@ -19,14 +19,11 @@ export function PanelLayout({
   vista,
   onVista,
   onModoTv,
-  mostrarCostes = true,
   children,
 }: {
   vista: Vista
   onVista: (v: Vista) => void
   onModoTv: () => void
-  /** Los euros solo se enseñan si la empresa los ha activado (Administración). */
-  mostrarCostes?: boolean
   children: ReactNode
 }) {
   const [ahora, setAhora] = useState(() => new Date())
@@ -43,7 +40,7 @@ export function PanelLayout({
       <div className="bg-p-tarjeta border-b border-p-borde">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center gap-x-6 gap-y-2">
           <nav aria-label="Vistas del panel" className="flex flex-wrap gap-1">
-            {VISTAS.filter((v) => mostrarCostes || v.valor !== 'costes').map((v) => (
+            {VISTAS.map((v) => (
               <a
                 key={v.valor}
                 href={`?vista=${v.valor}`}

@@ -40,7 +40,7 @@ export function Layout() {
   const claveTourAhora = (): string | null => {
     if (!role) return null
     const params = new URLSearchParams(window.location.search)
-    if (role === 'supervisor') return TOUR_DE_VISTA[params.get('vista') ?? 'turno'] ?? 'turno'
+    if (role === 'supervisor') return TOUR_DE_VISTA[params.get('vista') ?? 'vivo'] ?? 'vivo'
     if (role === 'operator') return tourDelOperario(params)
     return TOUR_INICIAL[role]
   }
