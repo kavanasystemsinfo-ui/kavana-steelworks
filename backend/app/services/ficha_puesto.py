@@ -17,15 +17,18 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models import Order, OrderLine, ProductionLog, Workstation
+from app.models.quality import QualityRecord
 from app.services.panel_planta import _medir, ventana_periodo
 from app.services.panel_turno import _utc
 from app.services.paradas import paradas_en
 from app.services.puestos import estado_puestos
 
 HUECO_SESION = timedelta(hours=4)
+# El registro de trazabilidad y el autocontrol se guardan casi a la vez
+MARGEN_CONTROL = timedelta(minutes=1)
 
 ACCIONES = {
     "start": "Empieza la orden",
@@ -56,6 +59,48 @@ def _evento(log: ProductionLog) -> dict:
     }
 
 
+def _valor(medida) -> str:
+    valor = medida.value_entered
+    texto = f"{valor:g}" if isinstance(valor, int | float) else str(valor)
+    return texto.replace(".", ",")
+
+
+def _controles(db: Session, tenant_id, puesto: str, desde, hasta) -> list[QualityRecord]:
+    return list(
+        db.scalars(
+            select(QualityRecord)
+            .where(
+                QualityRecord.tenant_id == tenant_id,
+                QualityRecord.workstation_id == puesto,
+                QualityRecord.created_at >= desde - MARGEN_CONTROL,
+                QualityRecord.created_at < hasta + MARGEN_CONTROL,
+            )
+            .options(selectinload(QualityRecord.measurements))
+        )
+    )
+
+
+def _resultado_control(log: ProductionLog, controles: list[QualityRecord]) -> str | None:
+    """Resultado y medidas del autocontrol que dejó ese registro."""
+    ts = _utc(log.timestamp)
+    cercanos = [
+        c
+        for c in controles
+        if c.order_id == log.order_id
+        and c.operator_id == log.operator_id
+        and abs(_utc(c.created_at) - ts) <= MARGEN_CONTROL
+    ]
+    if not cercanos:
+        return None
+    control = min(cercanos, key=lambda c: abs(_utc(c.created_at) - ts))
+    estado = "conforme" if control.overall_status == "approved" else "no conforme"
+    medidas = "; ".join(
+        f"{m.check_name} {_valor(m)}" + ("" if m.is_passed else " (mal)")
+        for m in control.measurements
+    )
+    return f"{estado}: {medidas}" if medidas else estado
+
+
 def sesiones_de_puesto(db: Session, tenant_id: uuid.UUID, puesto: str, desde, hasta) -> list[dict]:
     """Sesiones del puesto en la ventana, la más reciente primero."""
     filas = db.execute(
@@ -71,6 +116,7 @@ def sesiones_de_puesto(db: Session, tenant_id: uuid.UUID, puesto: str, desde, ha
         .order_by(ProductionLog.timestamp.asc(), ProductionLog.created_at.asc())
     ).all()
 
+    controles = _controles(db, tenant_id, puesto, desde, hasta)
     sesiones: list[dict] = []
     actual: dict | None = None
     for log, numero_orden, linea_numero in filas:
@@ -98,6 +144,8 @@ def sesiones_de_puesto(db: Session, tenant_id: uuid.UUID, puesto: str, desde, ha
             }
             sesiones.append(actual)
         ev = _evento(log)
+        if log.action == "quality_check":
+            ev["nota"] = _resultado_control(log, controles) or ev["nota"]
         actual["_ultimo"] = ts
         actual["fin"] = ev["hora"]
         actual["eventos"].append(ev)

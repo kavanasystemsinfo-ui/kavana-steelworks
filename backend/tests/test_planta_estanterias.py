@@ -16,13 +16,15 @@ from app.models import (
     StockItem,
     Workstation,
 )
-from app.models.quality import ManufacturingModel
+from app.models.quality import ManufacturingModel, QualityRecord
+from app.services import autocontrol_demo as ac
 from app.services import simulador
 from app.services.autocontrol_demo import COTAS_DEMO, checks_del_puesto
 from app.services.production import DENSIDAD_CALIBRADA_KAVANA_KG_DM3, _calcular_kg_por_pieza
 from app.services.seed_catalogo_planta import MATERIALES_PLANTA, PIEZAS_PLANTA
 from app.services.seed_demo import buscar_tenant_demo, seed_demo
 from app.services.seed_estanterias import MATERIALES, PRODUCTOS, seed_estanterias
+from app.services.seed_planta import PUESTOS_PLANTA
 
 # Martes 15-12-2026, turno A (06:00 en planta = 05:00 UTC)
 INICIO_A = datetime(2026, 12, 15, 5, 0, tzinfo=UTC)
@@ -232,3 +234,45 @@ def test_el_puntal_de_80_tambien_sale_aunque_pintura_este_ocupada(db_session):
 
     assert nuevas.count(("PERF-PUN", "PIN-1")) >= 5, nuevas
     assert nuevas.count(("PERF-PUN",)) >= 5, nuevas
+
+
+def test_un_control_bien_hecho_de_cualquier_pieza_nueva_sale_aprobado(db_session, monkeypatch):
+    """El largo de la orden pisa el nominal de «largo total» y «longitud»: en el estante
+    la orden lleva el desarrollo de chapa (1.080) y todos los controles salían rechazados."""
+    monkeypatch.setattr(ac, "PROB_FUERA_DE_TOLERANCIA", 0.0)
+    monkeypatch.setattr(ac, "PROB_NOK", 0.0)
+    tenant = _demo(db_session)
+    rng = random.Random(6)
+    for n in range(32):  # un turno entero
+        simulador.simular_tick(
+            db_session, rng, minutos_tick=15, ahora=INICIO_A + timedelta(minutes=15 * n + 15)
+        )
+    registros = db_session.scalars(
+        select(QualityRecord).where(
+            QualityRecord.tenant_id == tenant.id,
+            QualityRecord.created_at >= INICIO_A.replace(tzinfo=None),
+            QualityRecord.workstation_id.in_([p[0] for p in PUESTOS_PLANTA]),
+        )
+    ).all()
+    assert "PLE-1" in {r.workstation_id for r in registros}
+    mal = {
+        (r.workstation_id, m.check_name, str(m.nominal))
+        for r in registros
+        for m in r.measurements
+        if not m.is_passed
+    }
+    assert not mal, mal
+
+
+def test_la_cota_del_estante_que_ya_estaba_cargada_se_renombra(db_session):
+    tenant = _demo(db_session)
+    estante = _por_codigo(db_session, ManufacturingModel, tenant)["EST-1000"]
+    cota = next(c for c in estante.quality_plan if c.name == "Frente")
+    cota.name = "Longitud"  # como se cargó la primera vez
+    db_session.commit()
+
+    seed_estanterias(db_session)
+
+    db_session.refresh(estante)
+    nombres = [c.name for c in estante.quality_plan]
+    assert "Frente" in nombres and "Longitud" not in nombres
