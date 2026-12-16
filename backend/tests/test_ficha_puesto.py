@@ -155,7 +155,7 @@ def test_endpoint_ficha_roles_y_aislamiento(db_session, tenant, user):
     assert sup.get("/api/v1/supervisor/puestos/AJENO-1/ficha").status_code == 404
 
 
-def test_el_control_de_calidad_dice_el_resultado_y_las_medidas(db_session, tenant, user):
+def test_el_control_de_calidad_da_el_resultado_y_la_tabla_de_cotas(db_session, tenant, user):
     from app.models.quality import ManufacturingModel, QualityMeasurement, QualityRecord
 
     _puesto(db_session, tenant, "PERF-1")
@@ -178,7 +178,8 @@ def test_el_control_de_calidad_dice_el_resultado_y_las_medidas(db_session, tenan
         db_session.add(
             QualityMeasurement(
                 quality_record_id=registro.id, check_name="A · alma", value_entered=valor,
-                is_passed=ok,
+                is_passed=ok, nominal=Decimal("50"), tol_plus=Decimal("0.5"),
+                tol_minus=Decimal("0.5"),
             )
         )
         _log(db_session, tenant, user, orden, linea, momento, 0, action="quality_check")
@@ -187,7 +188,8 @@ def test_el_control_de_calidad_dice_el_resultado_y_las_medidas(db_session, tenan
         "eventos"
     ]
 
-    assert [e["nota"] for e in eventos] == [
-        "no conforme: A · alma 52,1 (mal)",
-        "conforme: A · alma 50",
+    assert [e["control"]["conforme"] for e in eventos] == [False, True]
+    assert eventos[0]["control"]["medidas"] == [
+        {"cota": "A · alma", "valor": "52.1", "nominal": 50.0, "tol_mas": 0.5,
+         "tol_menos": 0.5, "conforme": False}
     ]
