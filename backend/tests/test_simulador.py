@@ -387,3 +387,63 @@ def test_el_bucle_repara_la_demo_antes_del_primer_relleno(monkeypatch):
         pass
 
     assert orden == ["reparar_demo_en_sesion", "_relleno_en_sesion"]
+
+
+def test_la_demo_lanza_una_orden_con_el_plazo_apurado_y_solo_una(db_session):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import Order
+    from app.services.panel_turno import resumen_turno
+    from app.services.simulador import _reponer_ordenes
+
+    tenant = _demo(db_session)
+    rng = random.Random(3)
+
+    def activas():
+        return db_session.scalars(
+            select(Order).where(Order.tenant_id == tenant.id, Order.estado == "active")
+        ).all()
+
+    def apuradas():
+        return [o for o in activas() if "plazo apurado" in (o.notas or "")]
+
+    def completa(ordenes):
+        for o in ordenes:
+            o.estado = "completed"
+            for ln in o.lines:
+                ln.estado = "completed"
+        db_session.commit()
+
+    completa(activas())
+    _reponer_ordenes(db_session, tenant.id, rng)
+
+    [urgente] = apuradas()
+    fila = next(
+        o for o in resumen_turno(db_session, tenant.id)["ordenes"] if o["numero"] == urgente.numero
+    )
+    assert fila["estado"] == "en_riesgo"
+    resto = [o for o in activas() if o.id != urgente.id]
+    plazo_normal = datetime.now(UTC) + timedelta(days=6)
+    assert resto and all(o.fecha_entrega.replace(tzinfo=UTC) > plazo_normal for o in resto)
+
+    completa(resto)
+    _reponer_ordenes(db_session, tenant.id, rng)
+    assert [o.id for o in apuradas()] == [urgente.id]
+
+
+def test_horas_de_trabajo_sin_el_fin_de_semana():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.services.shifts import horas_laborables, sumar_horas_laborables
+
+    madrid = ZoneInfo("Europe/Madrid")
+    viernes = datetime(2026, 10, 30, 20, 0, tzinfo=madrid)
+    lunes = datetime(2026, 11, 2, 0, 0, tzinfo=madrid)
+    sabado = datetime(2026, 10, 31, 12, 0, tzinfo=madrid)
+
+    assert horas_laborables(viernes, lunes) == 4
+    assert horas_laborables(lunes, viernes) == 0
+    assert horas_laborables(sabado, lunes) == 2
+    assert sumar_horas_laborables(viernes, 4) == lunes
+    assert sumar_horas_laborables(sabado, 1) == datetime(2026, 11, 1, 23, 0, tzinfo=madrid)

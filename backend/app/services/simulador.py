@@ -57,12 +57,13 @@ from app.models import (
     Workstation,
 )
 from app.services import cache
+from app.services.plazos import horas_previstas
 from app.services.seed_planta import (
     PIEZAS_POR_PUESTO,
     PUESTOS_ENTRADA_SIN_BOBINA,
     operario_de,
 )
-from app.services.shifts import en_horario_laboral
+from app.services.shifts import en_horario_laboral, sumar_horas_laborables
 
 MINUTOS_POR_PIEZA = Decimal("3")
 # Una orden de fabricación lleva cientos de piezas (Jorge, 14-12). Las pequeñas
@@ -77,6 +78,11 @@ ORDENES_ACTIVAS_MIN = 7
 # siguiente: no esperan a que salga otra orden entera por expedición (T-188). El tope
 # evita acumular órdenes sin fin delante del cuello de botella.
 ORDENES_ACTIVAS_MAX = 9
+
+# Con una semana de plazo ninguna orden peligra nunca y el panel no enseña nada. Siempre
+# hay una (solo una) con la fecha justa: lo que tardará, cola incluida, más un 15 %.
+NOTA_APURADA = "Orden generada por el simulador (demo): plazo apurado."
+MARGEN_APURADO = 1.15
 
 # Solo las órdenes de la propia demo (simulador y semillas) las mueve el simulador.
 # Una orden creada a mano por un visitante (formulario del supervisor) no lleva estas
@@ -140,6 +146,21 @@ def _estructura_plantillas(db: Session, tenant_id) -> dict:
     estructura = {oid: frozenset(ws) for oid, ws in puestos.items()}
     _plantillas_cache[tenant_id] = (ahora, n_plantillas, estructura)
     return estructura
+
+
+def _hay_apurada(db: Session, tenant_id) -> bool:
+    return (
+        db.scalar(
+            select(Order.id)
+            .where(
+                Order.tenant_id == tenant_id,
+                Order.estado == "active",
+                Order.notas == NOTA_APURADA,
+            )
+            .limit(1)
+        )
+        is not None
+    )
 
 
 def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
@@ -321,6 +342,14 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
                     target_material_unit=ln.target_material_unit if objetivo else None,
                 )
             )
+        if not repaso and not _hay_apurada(db, tenant_id):
+            db.flush()
+            horas = horas_previstas(db, tenant_id).get(orden.id)
+            if horas:
+                orden.fecha_entrega = sumar_horas_laborables(
+                    datetime.now(UTC), horas * MARGEN_APURADO
+                )
+                orden.notas = NOTA_APURADA
         db.commit()
         tipo = "repaso" if repaso else "copia"
         acciones.append(f"lanza {orden.numero} ({tipo} de {plantilla.numero}, {piezas} uds)")

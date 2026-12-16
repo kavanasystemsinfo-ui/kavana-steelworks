@@ -160,7 +160,7 @@ export const ESTADO_ORDEN: Record<EstadoOrdenTurno, { texto: string; tono: Tono 
 export function explicaOrdenes(ordenes: { estado: EstadoOrdenTurno }[]): string {
   const tarde = ordenes.some((o) => o.estado === 'retraso' || o.estado === 'en_riesgo')
   const primero = tarde ? 'Primero las que van tarde' : 'Ninguna va tarde. Primero la que menos margen tiene'
-  return `${primero}: horas de trabajo que faltan frente a las que quedan hasta la entrega.`
+  return `${primero}: lo que tardará cada una, contando la cola de su puesto, frente a las horas de trabajo que quedan hasta la entrega.`
 }
 
 export const FACTOR_OEE = {

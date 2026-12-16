@@ -208,7 +208,7 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
         id: 'sv-entregas',
         anchor: '[aria-label="¿Qué entregas están en peligro?"]',
         title: 'Las entregas en peligro',
-        content: 'Las horas de trabajo que le faltan a cada orden frente a las horas que quedan hasta su entrega.',
+        content: 'Lo que tardará cada orden, contando la cola de su puesto, frente a las horas de trabajo que quedan hasta su entrega.',
         action: vista('ordenes'),
       },
       {

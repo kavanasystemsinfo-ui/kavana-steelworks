@@ -565,6 +565,18 @@ describe('Secciones del panel (T-194)', () => {
     vi.unstubAllGlobals()
   })
 
+  it('las horas de trabajo se enseñan en horas, no en días de calendario', async () => {
+    const larga = { ...turnoBody.ordenes[0], estado: 'a_tiempo', horas_faltan: 30, horas_quedan: 117 }
+    stubApi({ planta: { ordenes: [larga] } })
+    renderPage('/supervisor?vista=ordenes')
+
+    const entregas = await screen.findByRole('region', { name: '¿Qué entregas están en peligro?' })
+    expect(entregas).toHaveTextContent('Tardará / quedan')
+    expect(entregas).toHaveTextContent('30 h / 117 h')
+    expect(entregas).toHaveTextContent('contando la cola de su puesto')
+    vi.unstubAllGlobals()
+  })
+
   it('Calidad abre en los controles y la trazabilidad va en su sub-pestaña', async () => {
     stubApi()
     const user = userEvent.setup()

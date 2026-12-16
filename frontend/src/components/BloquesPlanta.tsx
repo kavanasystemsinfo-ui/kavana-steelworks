@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { PanelPlanta, PanelTurno, PeriodoPlanta } from '../lib/api'
-import { fmtDuracion, fmtEntrega, fmtNum, plural } from '../panel/formato'
+import { fmtDuracion, fmtEntrega, fmtHorasTrabajo, fmtNum, plural } from '../panel/formato'
 import { NOMBRE, PERIODOS, usePlanta } from '../panel/planta'
 import { CLASES_TONO } from '../panel/tokens'
 import { ESTADO_ORDEN, explicaOrdenes } from '../panel/turno'
@@ -64,7 +64,7 @@ function EntregasEnPeligro({ d }: { d: PanelPlanta }) {
                 <th className="py-2 pr-3 font-semibold">Orden</th>
                 <th className="py-2 pr-3 font-semibold">Producto</th>
                 <th className="py-2 pr-3 font-semibold">Entrega</th>
-                <th className="py-2 pr-3 font-semibold min-w-[220px]">Le faltan / quedan</th>
+                <th className="py-2 pr-3 font-semibold min-w-[220px]">Tardará / quedan</th>
                 <th className="py-2 font-semibold">Estado</th>
               </tr>
             </thead>
@@ -89,7 +89,7 @@ function EntregasEnPeligro({ d }: { d: PanelPlanta }) {
                           />
                         </div>
                         <span className="text-xs text-p-etiqueta whitespace-nowrap">
-                          {fmtDuracion(faltan * 60)} / {fmtDuracion(quedan * 60)}
+                          {fmtHorasTrabajo(faltan)} / {fmtHorasTrabajo(quedan)}
                         </span>
                       </div>
                     </td>
