@@ -394,7 +394,15 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
             }
         )
     prioridad_orden = {"retraso": 0, "en_riesgo": 1, "a_tiempo": 2, "sin_ritmo": 3, "sin_plazo": 4}
-    ordenes.sort(key=lambda o: prioridad_orden[o["estado"]])
+
+
+    def urgencia(o):
+        """Por estado y, dentro de cada uno, la que menos margen tiene primero."""
+        faltan, quedan = o["horas_faltan"], o["horas_quedan"]
+        margen = quedan - faltan if faltan is not None and quedan is not None else float("inf")
+        return prioridad_orden[o["estado"]], margen
+
+    ordenes.sort(key=urgencia)
 
     # --- Pendiente de actuar ---------------------------------------------------
     pendientes = []

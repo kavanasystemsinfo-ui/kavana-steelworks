@@ -240,6 +240,21 @@ def test_la_orden_enseña_producto_y_cliente_por_separado(db_session, tenant):
     assert fila["producto"] != "Metálicas del Sur S.A."  # sin producto es None, no el cliente
 
 
+def test_entre_ordenes_a_tiempo_va_primero_la_de_menos_margen(db_session, tenant):
+    _puesto(db_session, tenant, "PERF-1", ritmo=100)
+    for numero, piezas in (("2601", 100), ("2602", 2000)):  # 1 h y 20 h de trabajo
+        order = make_order(db_session, tenant, numero=numero)
+        order.fecha_entrega = AHORA + timedelta(hours=100)
+        line = make_order_line(db_session, order, workstation="PERF-1", total_quantity=piezas)
+        line.estado = "in_progress"
+    db_session.commit()
+
+    r = resumen_turno(db_session, tenant.id, AHORA)
+
+    assert [o["estado"] for o in r["ordenes"]] == ["a_tiempo", "a_tiempo"]
+    assert [o["numero"] for o in r["ordenes"]] == ["2602", "2601"]
+
+
 def test_un_puesto_que_espera_piezas_no_suma_al_plan(db_session, tenant):
     _puesto(db_session, tenant, "CORTE-1", ritmo=100)
     _puesto(db_session, tenant, "DOBL-1", ritmo=50)

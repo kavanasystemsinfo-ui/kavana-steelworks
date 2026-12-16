@@ -228,17 +228,22 @@ const traceOP2 = fichaDe(
   { kg_por_bobina: [], personas: [] },
 )
 
-function stubApi(opts: { orders?: unknown; trace?: Record<string, unknown>; costes?: boolean } = {}) {
-  const { orders = ordersBody, trace = {}, costes = true } = opts
+function stubApi(
+  opts: { orders?: unknown; trace?: Record<string, unknown>; costes?: boolean; turno?: unknown; planta?: object } = {},
+) {
+  const { orders = ordersBody, trace = {}, costes = true, turno = turnoBody, planta = {} } = opts
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     if (url.includes('/supervisor/panel/opciones')) {
       return Promise.resolve({ ok: true, json: async () => ({ mostrar_costes: costes }) })
     }
     if (url.includes('/supervisor/planta')) {
-      return Promise.resolve({ ok: true, json: async () => ({ ...plantaBody, periodo: url.split('periodo=')[1] }) })
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ ...plantaBody, ...planta, periodo: url.split('periodo=')[1] }),
+      })
     }
     if (url.includes('/supervisor/turno')) {
-      return Promise.resolve({ ok: true, json: async () => turnoBody })
+      return Promise.resolve({ ok: true, json: async () => turno })
     }
     if (url.includes('/supervisor/panel/costes')) {
       return Promise.resolve({
@@ -527,6 +532,36 @@ describe('Secciones del panel (T-194)', () => {
     expect(await screen.findByRole('region', { name: '¿Qué entregas están en peligro?' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Gestión de órdenes' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Incidencias de planta' })).not.toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('si ninguna orden va tarde, no dice que primero salen las que van tarde', async () => {
+    const aTiempo = turnoBody.ordenes.map((o) => ({ ...o, estado: 'a_tiempo' }))
+    stubApi({ turno: { ...turnoBody, ordenes: aTiempo }, planta: { ordenes: aTiempo } })
+    const user = userEvent.setup()
+    renderTurno()
+
+    const enCurso = await screen.findByRole('region', { name: 'Órdenes en curso' })
+    expect(enCurso).toHaveTextContent('Ninguna va tarde. Primero la que menos margen tiene')
+    expect(enCurso).not.toHaveTextContent('Primero las que van tarde')
+
+    await user.click(screen.getByRole('link', { name: 'Órdenes' }))
+    const entregas = await screen.findByRole('region', { name: '¿Qué entregas están en peligro?' })
+    expect(entregas).toHaveTextContent('Ninguna va tarde. Primero la que menos margen tiene')
+    vi.unstubAllGlobals()
+  })
+
+  it('si alguna orden va tarde, dice que esas salen primero', async () => {
+    stubApi({ planta: { ordenes: turnoBody.ordenes } })
+    const user = userEvent.setup()
+    renderTurno()
+
+    const enCurso = await screen.findByRole('region', { name: 'Órdenes en curso' })
+    expect(enCurso).toHaveTextContent('Primero las que van tarde')
+
+    await user.click(screen.getByRole('link', { name: 'Órdenes' }))
+    const entregas = await screen.findByRole('region', { name: '¿Qué entregas están en peligro?' })
+    expect(entregas).toHaveTextContent('Primero las que van tarde')
     vi.unstubAllGlobals()
   })
 

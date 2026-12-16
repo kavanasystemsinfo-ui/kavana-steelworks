@@ -3,7 +3,7 @@ import type { PanelPlanta, PanelTurno, PeriodoPlanta } from '../lib/api'
 import { fmtDuracion, fmtEntrega, fmtNum, plural } from '../panel/formato'
 import { NOMBRE, PERIODOS, usePlanta } from '../panel/planta'
 import { CLASES_TONO } from '../panel/tokens'
-import { ESTADO_ORDEN } from '../panel/turno'
+import { ESTADO_ORDEN, explicaOrdenes } from '../panel/turno'
 import { Pastilla, Seccion, Selector } from '../panel/ui'
 
 function ParadasPorCausa({ d, este }: { d: PanelPlanta; este: string }) {
@@ -45,7 +45,7 @@ function EntregasEnPeligro({ d }: { d: PanelPlanta }) {
   return (
     <Seccion
       titulo="¿Qué entregas están en peligro?"
-      subtitulo="Horas de trabajo que le faltan a cada orden frente a las horas que quedan hasta su entrega."
+      subtitulo={explicaOrdenes(d.ordenes)}
       accion={
         <span className="text-[13px] text-p-etiqueta">
           {enPeligro

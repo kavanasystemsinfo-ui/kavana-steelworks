@@ -8,6 +8,7 @@ import {
   ESTADO_PUESTO,
   FACTOR_OEE,
   estadoTurno,
+  explicaOrdenes,
   ritmoTurno,
   tiempoPuesto,
 } from '../panel/turno'
@@ -312,7 +313,7 @@ export function VistaTurno({
       <Seccion
         id="ordenes-turno"
         titulo="Órdenes en curso"
-        subtitulo="Primero las que van tarde: horas de trabajo que faltan frente a las que quedan hasta la entrega."
+        subtitulo={explicaOrdenes(d.ordenes)}
       >
         {d.ordenes.length === 0 ? (
           <p className="m-0 text-sm text-p-texto2">No hay órdenes activas.</p>
