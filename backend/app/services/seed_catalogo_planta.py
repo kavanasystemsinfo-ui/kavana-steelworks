@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Material, Product, StockItem, User
-from app.models.quality import ManufacturingModel
+from app.models.quality import ManufacturingModel, QualityPlanCheck
 from app.models.transaction import MaterialTransaction
 
 # (code, nombre, unidad, €/unidad, stock mínimo, ancho mm, espesor mm, peso o uds por lote)
@@ -85,6 +85,7 @@ def asegurar_catalogo_planta(db: Session, tenant_id) -> dict:
     materiales = _asegurar_materiales(db, tenant_id)
     _asegurar_lotes(db, tenant_id, materiales)
     piezas = _asegurar_piezas(db, tenant_id)
+    _renombrar_cota(db, piezas["EST-1000"], "Longitud", "Frente")
     asegurar_planes_cotas(db, tenant_id)
     _asegurar_productos(db, tenant_id, piezas, materiales)
     cambios = {"retirados": 0}
@@ -176,6 +177,17 @@ def _asegurar_piezas(db: Session, tenant_id) -> dict[str, ManufacturingModel]:
             db.flush()
         piezas[code] = modelo
     return piezas
+
+
+def _renombrar_cota(db: Session, modelo, antes: str, despues: str) -> None:
+    for cota in db.scalars(
+        select(QualityPlanCheck).where(
+            QualityPlanCheck.manufacturing_model_id == modelo.id,
+            QualityPlanCheck.name == antes,
+        )
+    ):
+        cota.name = despues
+    db.flush()
 
 
 def _asegurar_productos(db: Session, tenant_id, piezas, materiales) -> None:

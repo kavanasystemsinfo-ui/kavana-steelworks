@@ -128,7 +128,9 @@ COTAS_DEMO: dict[str, list[tuple]] = {
         ("Par de apriete", "pass_fail", "Llave dinamometrica", None, None, True, "MON-1"),
     ],
     "EST-1000": [
-        ("Longitud", "numeric", "Cinta metrica", "1000", "1", True, FORMA),
+        # No llamarlo «longitud»: el largo de la orden (chapa desarrollada) pisaría
+        # el nominal
+        ("Frente", "numeric", "Cinta metrica", "1000", "1", True, FORMA),
         ("Fondo", "numeric", "Cinta metrica", "500", "1", True, FORMA),
         ("Altura del faldón", "numeric", "Calibre", "40", "0.5", True, FORMA),
         ("Diferencia de diagonales", "numeric", "Cinta metrica", "0", "2", True, FORMA),

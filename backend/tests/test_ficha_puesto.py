@@ -153,3 +153,41 @@ def test_endpoint_ficha_roles_y_aislamiento(db_session, tenant, user):
     assert r.json()["puesto"]["code"] == "PERF-1"
     assert sup.get(url + "?periodo=año").status_code == 400
     assert sup.get("/api/v1/supervisor/puestos/AJENO-1/ficha").status_code == 404
+
+
+def test_el_control_de_calidad_dice_el_resultado_y_las_medidas(db_session, tenant, user):
+    from app.models.quality import ManufacturingModel, QualityMeasurement, QualityRecord
+
+    _puesto(db_session, tenant, "PERF-1")
+    orden = make_order(db_session, tenant, numero="OP-Q")
+    linea = make_order_line(db_session, orden, workstation="PERF-1")
+    modelo = ManufacturingModel(tenant_id=tenant.id, code="TRA", name="Travesaño")
+    db_session.add(modelo)
+    db_session.flush()
+    cuando = LUNES + timedelta(hours=8)
+    controles = ((0, "rejected", "52.1", False), (10, "approved", "50", True))
+    for minutos, estado, valor, ok in controles:
+        momento = cuando + timedelta(minutes=minutos)
+        registro = QualityRecord(
+            tenant_id=tenant.id, order_id=orden.id, workstation_id="PERF-1",
+            operator_id=user.id, manufacturing_model_id=modelo.id, overall_status=estado,
+            created_at=momento,
+        )
+        db_session.add(registro)
+        db_session.flush()
+        db_session.add(
+            QualityMeasurement(
+                quality_record_id=registro.id, check_name="A · alma", value_entered=valor,
+                is_passed=ok,
+            )
+        )
+        _log(db_session, tenant, user, orden, linea, momento, 0, action="quality_check")
+
+    eventos = ficha_puesto(db_session, tenant.id, "PERF-1", "semana", AHORA)["sesiones"][0][
+        "eventos"
+    ]
+
+    assert [e["nota"] for e in eventos] == [
+        "no conforme: A · alma 52,1 (mal)",
+        "conforme: A · alma 50",
+    ]

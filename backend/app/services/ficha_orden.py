@@ -140,6 +140,7 @@ def _evento_de_log(log: ProductionLog) -> dict:
             detalle.append(str(meta["manufacturingModel"]))
         if meta.get("measurementsCount") is not None:
             detalle.append(f"{meta['measurementsCount']} mediciones")
+        estado = {"approved": "conforme", "rejected": "no conforme"}.get(estado, estado)
         titulo = "Autocontrol de calidad" + (f": {estado}" if estado else "")
         return _evento(
             f"log-{log.id}", log.timestamp, "calidad", titulo, " · ".join(detalle), quien
