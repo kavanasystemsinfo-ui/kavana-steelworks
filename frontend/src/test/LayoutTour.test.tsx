@@ -67,8 +67,8 @@ describe('Tour guiado en el Layout', () => {
   it('el botón Tour abre el recorrido de la pestaña del supervisor en la que estás', async () => {
     localStorage.setItem('steelworks-tour-visto-supervisor', 'true')
     comoRol('supervisor', true)
-    window.history.replaceState({}, '', '/supervisor?vista=planta')
-    montar('/supervisor?vista=planta')
+    window.history.replaceState({}, '', '/supervisor?vista=estadisticas')
+    montar('/supervisor?vista=estadisticas')
     fireEvent.click(screen.getByRole('button', { name: /Tour/ }))
     expect(await screen.findByRole('dialog', { name: '¿De dónde sale la eficiencia?' })).toBeInTheDocument()
   })

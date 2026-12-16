@@ -243,7 +243,7 @@ export function FichaPuesto({ codigo, onVolver }: { codigo: string; onVolver: ()
         onClick={onVolver}
         className="self-start min-h-[40px] px-3 rounded-[8px] border border-p-borde bg-p-tarjeta text-sm font-semibold cursor-pointer hover:bg-p-linea"
       >
-        ← Volver a la planta
+        ← Volver
       </button>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="m-0 text-[26px] font-bold tracking-tight">

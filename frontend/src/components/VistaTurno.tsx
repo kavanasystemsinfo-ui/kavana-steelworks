@@ -47,7 +47,7 @@ export function VistaTurno({
   datos: PanelTurno | null
   error: string
   onIr: (destino: DestinoTurno) => void
-  /** Abre la ficha del puesto (vista Planta). */
+  /** Abre la ficha del puesto. */
   onFicha?: (codigo: string) => void
   /** Acceso directo al formulario de nueva orden (T-094). */
   onNuevaOrden?: () => void

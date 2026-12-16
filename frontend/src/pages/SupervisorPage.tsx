@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { EntregasDeLaPlanta, VistaParadas } from '../components/BloquesPlanta'
+import { FichaPuesto } from '../components/FichaPuesto'
 import { FichaTrazabilidadVista } from '../components/FichaTrazabilidadVista'
 import { InformeTurno } from '../components/InformeTurno'
 import { ModoTv } from '../components/ModoTv'
@@ -9,6 +11,7 @@ import { VistaMaterial } from '../components/VistaMaterial'
 import { VistaPlanta } from '../components/VistaPlanta'
 import { VistaTurno, type DestinoTurno } from '../components/VistaTurno'
 import { PanelLayout } from '../panel/PanelLayout'
+import { Selector } from '../panel/ui'
 import { useTurno } from '../panel/turno'
 import { useMostrarCostes } from '../panel/opciones'
 import { vistaDeUrl, type Vista } from '../panel/vistas'
@@ -40,6 +43,26 @@ interface IncidenciaItem {
   created_at: string
   operario: { id: string; name: string } | null
   responsable: { id: string; name: string } | null
+}
+
+const SUB_CALIDAD = [
+  { valor: 'controles', texto: 'Controles' },
+  { valor: 'trazabilidad', texto: 'Trazabilidad' },
+]
+
+const SUB_ESTADISTICAS = [
+  { valor: 'eficiencia', texto: 'Eficiencia' },
+  { valor: 'material', texto: 'Material' },
+  { valor: 'costes', texto: 'Costes' },
+]
+
+function Cabecera({ titulo, texto }: { titulo: string; texto: string }) {
+  return (
+    <div>
+      <h1 className="m-0 text-[26px] font-bold tracking-tight">{titulo}</h1>
+      <p className="m-0 mt-1 text-sm text-p-texto2">{texto}</p>
+    </div>
+  )
 }
 
 /** Panel de Supervisor: "planta en un vistazo" (filosofía Jorge).
@@ -110,21 +133,33 @@ export function SupervisorPage() {
     }
   }
 
-  // Pestaña activa en la URL (?vista=...): se puede enlazar y sobrevive a recargar
+  // Sección, sub-pestaña y ficha abierta van en la URL: se pueden enlazar y sobreviven a recargar
   const [params, setParams] = useSearchParams()
   const mostrarCostes = useMostrarCostes()
-  const vistaPedida = vistaDeUrl(params.get('vista'))
+  const vista: Vista = vistaDeUrl(params.get('vista'))
+  const sub = params.get('sub')
+  const puesto = params.get('puesto')
+  const subCalidad = sub === 'trazabilidad' ? 'trazabilidad' : 'controles'
   // Sin costes en euros activados, el enlace a Costes cae en Material (kilos y merma)
-  const vista: Vista = vistaPedida === 'costes' && !mostrarCostes ? 'material' : vistaPedida
+  const subEstadisticas =
+    sub === 'costes' && mostrarCostes
+      ? 'costes'
+      : sub === 'costes' || sub === 'material'
+        ? 'material'
+        : 'eficiencia'
   const irAVista = (v: Vista) => setParams({ vista: v })
+  const irASub = (s: string) => setParams({ vista, sub: s })
+  // La ficha de un puesto se abre encima de la sección en la que estás, y Volver te deja en ella
+  const aqui: Record<string, string> = sub ? { vista, sub } : { vista }
+  const verPuesto = (codigo: string) => setParams({ ...aqui, puesto: codigo })
 
-  // Los avisos de la vista Turno llevan a donde se resuelven
+  // Los avisos de En vivo llevan a donde se resuelven
   const irDesdeTurno = (destino: DestinoTurno) => {
     if (destino === 'puestos') {
       document.getElementById('puestos-turno')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return
     }
-    setParams({ vista: 'gestion' })
+    setParams({ vista: destino === 'incidencias' ? 'paradas' : 'ordenes' })
     setTimeout(() => {
       document.getElementById(destino)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }, 50)
@@ -163,230 +198,263 @@ export function SupervisorPage() {
   return (
     <>
       {modoTv && <ModoTv datos={turno.datos} onSalir={salirTv} />}
-      <PanelLayout
-        vista={vista}
-        onVista={irAVista}
-        onModoTv={() => setModoTv(true)}
-        mostrarCostes={mostrarCostes}
-      >
-        {vista === 'turno' && <VistaTurno
-            datos={turno.datos}
-            error={turno.error}
-            onIr={irDesdeTurno}
-            onFicha={(codigo) => setParams({ vista: 'planta', puesto: codigo })}
-            onNuevaOrden={() => setParams({ vista: 'gestion', nueva: '1' })}
-          />}
-        {vista === 'material' && <VistaMaterial />}
-        {vista === 'costes' && <VistaCostes />}
-        {vista === 'planta' && (
-          <VistaPlanta
-            puesto={params.get('puesto')}
-            onPuesto={(codigo) => setParams(codigo ? { vista: 'planta', puesto: codigo } : { vista: 'planta' })}
-          />
-        )}
-        {vista === 'gestion' && (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="m-0 text-[26px] font-bold tracking-tight">Gestión</h1>
-        <p className="m-0 mt-1 text-sm text-p-texto2">
-          Informe de turno, órdenes, trazabilidad, calidad e incidencias.
-        </p>
-      </div>
+      <PanelLayout vista={vista} onVista={irAVista} onModoTv={() => setModoTv(true)}>
+        {puesto ? (
+          <FichaPuesto codigo={puesto} onVolver={() => setParams(aqui)} />
+        ) : (
+          <>
+            {vista === 'vivo' && (
+              <VistaTurno
+                datos={turno.datos}
+                error={turno.error}
+                onIr={irDesdeTurno}
+                onFicha={verPuesto}
+                onNuevaOrden={() => setParams({ vista: 'ordenes', nueva: '1' })}
+              />
+            )}
 
-      {/* Informe de turno exportable (adopción de Reports del legacy) */}
-      <div id="informe" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
-        <h2 className="m-0 text-lg font-bold text-p-texto">Informe de turno</h2>
-        <InformeTurno />
-      </div>
+            {vista === 'produccion' && (
+              <div className="flex flex-col gap-6">
+                <Cabecera titulo="Producción" texto="Lo que se ha hecho en cada turno." />
 
-      {/* Gestión de órdenes (Fase A1): crear, lanzar, completar, descartar */}
-      <div id="ordenes">
-        <OrdersManager onCambio={cargarOrders} />
-      </div>
-
-      {/* Trazabilidad ISO 9001 (spec 04) */}
-      <div data-tour-step="sv-trazabilidad" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="m-0 text-lg font-bold text-p-texto">
-            Trazabilidad ISO 9001
-          </h2>
-          <span className="text-[10px] text-kavana-text-dim">eventos inmutables</span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <label htmlFor="trace-order" className="text-sm text-kavana-text-dim">
-            Orden
-          </label>
-          <select
-            id="trace-order"
-            className="bg-kavana-surface border border-kavana-border rounded-sm px-2 py-1 text-sm"
-            value={selectedOrder}
-            onChange={(e) => setSelectedOrder(e.target.value)}
-          >
-            {orders.length === 0 && <option value="">Sin órdenes</option>}
-            {orders.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.numero} · {o.estado}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {traceError && (
-          <p className="text-kavana-danger text-sm">{traceError}</p>
-        )}
-
-        {orders.length === 0 && !traceError && (
-          <p className="text-kavana-text-dim text-sm">Sin órdenes disponibles.</p>
-        )}
-
-        {selectedOrder && !traceError && ficha !== null && <FichaTrazabilidadVista ficha={ficha} />}
-      </div>
-
-      {/* Bandeja de calidad (Fase A3): últimos autocontroles de la planta */}
-      <QualityBoard />
-
-      {/* Incidencias de planta (spec 04 §3.3) */}
-      <div id="incidencias" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="m-0 text-lg font-bold text-p-texto">
-            Incidencias de planta
-          </h2>
-          <span className="text-[10px] text-kavana-text-dim">
-            {incidencias.length} reportadas
-          </span>
-        </div>
-
-        {incMsg && (
-          <p className="text-kavana-ok text-sm border border-kavana-ok/40 rounded-sm p-2">
-            {incMsg}
-          </p>
-        )}
-        {incError && <p className="text-kavana-danger text-sm">{incError}</p>}
-
-        {incidencias.length === 0 && !incError && (
-          <p className="text-kavana-text-dim text-sm">
-            Sin incidencias reportadas.
-          </p>
-        )}
-
-        {incidencias.length > 0 && (
-          <ul className="space-y-3">
-            {incidencias.map((inc) => (
-              <li key={inc.id} className="border-t border-kavana-border pt-2 text-sm">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-semibold">{inc.descripcion}</p>
-                    <p className="text-kavana-text-dim text-xs">
-                      {inc.puesto || inc.linea_id || '—'} · {inc.tipo} ·{' '}
-                      {inc.operario?.name ?? '—'} ·{' '}
-                      {new Date(inc.created_at).toLocaleString('es-ES')}
-                    </p>
-                    {inc.foto_data_url && (
-                      <img
-                        src={inc.foto_data_url}
-                        alt={`Evidencia de ${inc.descripcion}`}
-                        className="mt-2 max-h-32 rounded-sm border border-kavana-border object-cover"
-                      />
-                    )}
-                    {inc.resolucion_descripcion && (
-                      <p className="text-kavana-text-dim text-xs">
-                        Resolución: {inc.resolucion_descripcion}
-                      </p>
-                    )}
-                    {inc.tiempo_parada_min != null && (
-                      <p className="text-kavana-text-dim text-xs">
-                        {inc.tiempo_parada_min} min parada{mostrarCostes ? ` · ${inc.coste ?? 0} €` : ''}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <span className="mono-data text-xs uppercase">{inc.estado}</span>
-                    {inc.estado !== 'cerrada' && (
-                      <button
-                        type="button"
-                        onClick={() => setResolviendoId(inc.id)}
-                        className="text-kavana-orange text-xs uppercase tracking-widest hover:underline"
-                      >
-                        Resolver
-                      </button>
-                    )}
-                  </div>
+                {/* Informe de turno exportable (adopción de Reports del legacy) */}
+                <div id="informe" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
+                  <h2 className="m-0 text-lg font-bold text-p-texto">Informe de turno</h2>
+                  <InformeTurno />
                 </div>
+              </div>
+            )}
 
-                {resolviendoId === inc.id && (
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <label className="block">
-                      <span className="label-industrial text-[10px] text-kavana-text-dim">
-                        Estado final
-                      </span>
+            {vista === 'calidad' && (
+              <div className="flex flex-col gap-6">
+                <Cabecera titulo="Calidad" texto="Autocontroles de los operarios y trazabilidad de cada orden." />
+
+                <Selector
+                  opciones={SUB_CALIDAD}
+                  valor={subCalidad}
+                  onCambio={irASub}
+                  etiqueta="Calidad"
+                />
+                {subCalidad === 'controles' ? (
+                  <div data-tour-step="sv-calidad">
+                    <QualityBoard />
+                  </div>
+                ) : (
+                  <div data-tour-step="sv-trazabilidad" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h2 className="m-0 text-lg font-bold text-p-texto">
+                        Trazabilidad ISO 9001
+                      </h2>
+                      <span className="text-[10px] text-kavana-text-dim">eventos inmutables</span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="trace-order" className="text-sm text-kavana-text-dim">
+                        Orden
+                      </label>
                       <select
-                        value={resForm.estado}
-                        onChange={(e) =>
-                          setResForm({ ...resForm, estado: e.target.value })
-                        }
-                        className="w-full bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm"
+                        id="trace-order"
+                        className="bg-kavana-surface border border-kavana-border rounded-sm px-2 py-1 text-sm"
+                        value={selectedOrder}
+                        onChange={(e) => setSelectedOrder(e.target.value)}
                       >
-                        <option value="resuelta">Resuelta</option>
-                        <option value="cerrada">Cerrada</option>
+                        {orders.length === 0 && <option value="">Sin órdenes</option>}
+                        {orders.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.numero} · {o.estado}
+                          </option>
+                        ))}
                       </select>
-                    </label>
-                    <label className="block">
-                      <span className="label-industrial text-[10px] text-kavana-text-dim">
-                        Tipo de resolución
-                      </span>
-                      <select
-                        value={resForm.resolucion_tipo}
-                        onChange={(e) =>
-                          setResForm({ ...resForm, resolucion_tipo: e.target.value })
-                        }
-                        className="w-full bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm"
-                      >
-                        <option value="">—</option>
-                        <option value="reparacion">Reparación</option>
-                        <option value="cambio_pieza">Cambio de pieza</option>
-                        <option value="ajuste">Ajuste</option>
-                      </select>
-                    </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      placeholder="Minutos de parada"
-                      value={resForm.tiempo_parada_min}
-                      onChange={(e) =>
-                        setResForm({ ...resForm, tiempo_parada_min: e.target.value })
-                      }
-                      className="w-full bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm"
-                    />
-                    {mostrarCostes && (
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        placeholder="Coste (€)"
-                        value={resForm.coste}
-                        onChange={(e) =>
-                          setResForm({ ...resForm, coste: e.target.value })
-                        }
-                        className="w-full bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm"
-                      />
+                    </div>
+
+                    {traceError && (
+                      <p className="text-kavana-danger text-sm">{traceError}</p>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleResolver(inc.id)}
-                      className="col-span-2 min-h-[44px] border border-kavana-orange text-kavana-orange font-bold uppercase tracking-widest rounded-sm hover:bg-kavana-orange hover:text-white transition-colors"
-                    >
-                      Confirmar resolución
-                    </button>
+
+                    {orders.length === 0 && !traceError && (
+                      <p className="text-kavana-text-dim text-sm">Sin órdenes disponibles.</p>
+                    )}
+
+                    {selectedOrder && !traceError && ficha !== null && <FichaTrazabilidadVista ficha={ficha} />}
                   </div>
                 )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
+              </div>
+            )}
+
+            {vista === 'paradas' && (
+              <div className="flex flex-col gap-6">
+                <Cabecera titulo="Paradas" texto="Qué está parado, cuánto se ha parado y por qué." />
+
+                <VistaParadas turno={turno.datos} onFicha={verPuesto} />
+
+                {/* Incidencias de planta (spec 04 §3.3) */}
+                <div id="incidencias" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="m-0 text-lg font-bold text-p-texto">
+                      Incidencias de planta
+                    </h2>
+                    <span className="text-[10px] text-kavana-text-dim">
+                      {incidencias.length} reportadas
+                    </span>
+                  </div>
+
+                  {incMsg && (
+                    <p className="text-kavana-ok text-sm border border-kavana-ok/40 rounded-sm p-2">
+                      {incMsg}
+                    </p>
+                  )}
+                  {incError && <p className="text-kavana-danger text-sm">{incError}</p>}
+
+                  {incidencias.length === 0 && !incError && (
+                    <p className="text-kavana-text-dim text-sm">
+                      Sin incidencias reportadas.
+                    </p>
+                  )}
+
+                  {incidencias.length > 0 && (
+                    <ul className="space-y-3">
+                      {incidencias.map((inc) => (
+                        <li key={inc.id} className="border-t border-kavana-border pt-2 text-sm">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="font-semibold">{inc.descripcion}</p>
+                              <p className="text-kavana-text-dim text-xs">
+                                {inc.puesto || inc.linea_id || '—'} · {inc.tipo} ·{' '}
+                                {inc.operario?.name ?? '—'} ·{' '}
+                                {new Date(inc.created_at).toLocaleString('es-ES')}
+                              </p>
+                              {inc.foto_data_url && (
+                                <img
+                                  src={inc.foto_data_url}
+                                  alt={`Evidencia de ${inc.descripcion}`}
+                                  className="mt-2 max-h-32 rounded-sm border border-kavana-border object-cover"
+                                />
+                              )}
+                              {inc.resolucion_descripcion && (
+                                <p className="text-kavana-text-dim text-xs">
+                                  Resolución: {inc.resolucion_descripcion}
+                                </p>
+                              )}
+                              {inc.tiempo_parada_min != null && (
+                                <p className="text-kavana-text-dim text-xs">
+                                  {inc.tiempo_parada_min} min parada{mostrarCostes ? ` · ${inc.coste ?? 0} €` : ''}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex flex-col items-end gap-1">
+                              <span className="mono-data text-xs uppercase">{inc.estado}</span>
+                              {inc.estado !== 'cerrada' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setResolviendoId(inc.id)}
+                                  className="text-kavana-orange text-xs uppercase tracking-widest hover:underline"
+                                >
+                                  Resolver
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {resolviendoId === inc.id && (
+                            <div className="mt-2 grid grid-cols-2 gap-2">
+                              <label className="block">
+                                <span className="label-industrial text-[10px] text-kavana-text-dim">
+                                  Estado final
+                                </span>
+                                <select
+                                  value={resForm.estado}
+                                  onChange={(e) =>
+                                    setResForm({ ...resForm, estado: e.target.value })
+                                  }
+                                  className="w-full bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm"
+                                >
+                                  <option value="resuelta">Resuelta</option>
+                                  <option value="cerrada">Cerrada</option>
+                                </select>
+                              </label>
+                              <label className="block">
+                                <span className="label-industrial text-[10px] text-kavana-text-dim">
+                                  Tipo de resolución
+                                </span>
+                                <select
+                                  value={resForm.resolucion_tipo}
+                                  onChange={(e) =>
+                                    setResForm({ ...resForm, resolucion_tipo: e.target.value })
+                                  }
+                                  className="w-full bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm"
+                                >
+                                  <option value="">—</option>
+                                  <option value="reparacion">Reparación</option>
+                                  <option value="cambio_pieza">Cambio de pieza</option>
+                                  <option value="ajuste">Ajuste</option>
+                                </select>
+                              </label>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                placeholder="Minutos de parada"
+                                value={resForm.tiempo_parada_min}
+                                onChange={(e) =>
+                                  setResForm({ ...resForm, tiempo_parada_min: e.target.value })
+                                }
+                                className="w-full bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm"
+                              />
+                              {mostrarCostes && (
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  placeholder="Coste (€)"
+                                  value={resForm.coste}
+                                  onChange={(e) =>
+                                    setResForm({ ...resForm, coste: e.target.value })
+                                  }
+                                  className="w-full bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm"
+                                />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleResolver(inc.id)}
+                                className="col-span-2 min-h-[44px] border border-kavana-orange text-kavana-orange font-bold uppercase tracking-widest rounded-sm hover:bg-kavana-orange hover:text-white transition-colors"
+                              >
+                                Confirmar resolución
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {vista === 'ordenes' && (
+              <div className="flex flex-col gap-6">
+                <Cabecera titulo="Órdenes" texto="Entregas en peligro, y crear y lanzar órdenes." />
+
+                <EntregasDeLaPlanta />
+                <div id="ordenes">
+                  <OrdersManager onCambio={cargarOrders} />
+                </div>
+              </div>
+            )}
+
+            {vista === 'estadisticas' && (
+              <>
+                <Selector
+                  opciones={mostrarCostes ? SUB_ESTADISTICAS : SUB_ESTADISTICAS.slice(0, 2)}
+                  valor={subEstadisticas}
+                  onCambio={irASub}
+                  etiqueta="Estadísticas"
+                />
+                {subEstadisticas === 'eficiencia' && <VistaPlanta onPuesto={verPuesto} />}
+                {subEstadisticas === 'material' && <VistaMaterial />}
+                {subEstadisticas === 'costes' && <VistaCostes />}
+              </>
+            )}
+          </>
         )}
       </PanelLayout>
     </>
@@ -470,7 +538,7 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
   useEffect(() => {
     if (paramsOrden.get('nueva') !== '1') return
     abrirForm()
-    setParamsOrden({ vista: 'gestion' }, { replace: true })
+    setParamsOrden({ vista: 'ordenes' }, { replace: true })
     setTimeout(() => {
       document.getElementById('ordenes')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }, 50)
