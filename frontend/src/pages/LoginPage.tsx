@@ -81,16 +81,21 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen bg-kavana-dark flex items-center justify-center p-4">
-      <div className="w-full max-w-sm lg:max-w-4xl grid lg:grid-cols-[1fr_1.05fr] bg-kavana-surface border border-kavana-border rounded-sm overflow-hidden">
+      <div className="chapa-acero w-full max-w-sm lg:max-w-4xl grid lg:grid-cols-[1fr_1.05fr]">
+        {/* Remaches de la chapa */}
+        <span className="chapa-remache top-2.5 left-2.5" aria-hidden="true" />
+        <span className="chapa-remache top-2.5 right-2.5" aria-hidden="true" />
+        <span className="chapa-remache bottom-2.5 left-2.5" aria-hidden="true" />
+        <span className="chapa-remache bottom-2.5 right-2.5" aria-hidden="true" />
         {/* Columna del producto */}
-        <div className="p-6 lg:p-8 lg:border-r border-kavana-border lg:bg-kavana-dark/40 flex flex-col justify-between gap-8">
+        <div className="p-6 lg:p-10 flex flex-col justify-between gap-8">
           <div>
             <div className="flex items-center gap-3 lg:mb-8">
               <img src="/kavana-logo.png" alt="" className="h-9 w-9" width={36} height={36} />
-              <h1 className="label-industrial text-kavana-orange text-lg">KAVANA Steelworks</h1>
+              <h1 className="chapa-grabado label-industrial text-kavana-orange text-lg">KAVANA Steelworks</h1>
             </div>
             <div className="hidden lg:block">
-              <p className="text-2xl font-medium leading-tight text-kavana-text">
+              <p className="chapa-grabado text-2xl font-medium leading-tight text-kavana-text">
                 Toda la planta,
                 <br />
                 en una sola pantalla
@@ -111,9 +116,9 @@ export function LoginPage() {
         </div>
 
         {/* Columna de acceso */}
-        <div className="p-6 lg:p-8 space-y-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-medium text-kavana-text">Probar la demo, sin registro</h2>
+        <div className="chapa-division p-6 lg:p-10 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <h2 className="chapa-grabado text-base font-medium text-kavana-text">Probar la demo, sin registro</h2>
             <span className="label-industrial text-[11px] px-2 py-1 border border-kavana-orange/60 text-kavana-orange rounded-sm shrink-0">
               Proyecto demo
             </span>
@@ -133,7 +138,7 @@ export function LoginPage() {
                 type="button"
                 disabled={demoLoggingIn === key}
                 onClick={() => handleDemoLogin(key)}
-                className="text-left rounded-sm p-4 border transition-all active:scale-[0.99] bg-kavana-dark/50 border-kavana-border hover:bg-kavana-dark hover:border-kavana-orange text-kavana-text disabled:opacity-50 disabled:cursor-not-allowed"
+                className="chapa-ranura text-left rounded-sm p-4 transition-all active:scale-[0.99] text-kavana-text disabled:opacity-50 disabled:cursor-not-allowed"
                 aria-busy={demoLoggingIn === key}
               >
                 <span className="flex items-center gap-2 font-medium text-sm">
@@ -148,8 +153,8 @@ export function LoginPage() {
             ))}
           </div>
 
-          <p className="text-[11px] text-center text-kavana-text-dim">
-            Datos simulados de una planta de estanterías metálicas
+          <p className="chapa-grabado font-mono text-[11px] tracking-[0.12em] text-center text-kavana-text-dim uppercase">
+            Chapa de demostración · datos simulados
           </p>
         </div>
       </div>
