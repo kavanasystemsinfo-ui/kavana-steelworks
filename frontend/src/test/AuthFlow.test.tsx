@@ -1,9 +1,7 @@
 import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import App from '../App'
-import { api } from '../lib/api'
 
 function makeToken(role: string): string {
   const payload = { sub: 'u1', tenant_id: 't1', role, exp: 9999999999 }
@@ -28,7 +26,7 @@ describe('Guard de rutas por rol (Fase 6)', () => {
     renderApp('/operario')
     expect(screen.getByText(/KAVANA Steelworks/)).toBeInTheDocument()
     // Just verify we can find the login form (it's async due to redirect)
-    await screen.findByText(/Acceso rápido a la demo \(sin credenciales\)/i)
+    await screen.findByText(/Probar la demo, sin registro/i)
   })
 
   it('operario entra en /operario y no ve el nav de supervisor', () => {
@@ -83,25 +81,17 @@ describe('Guard de rutas por rol (Fase 6)', () => {
     expect(screen.queryByText(/gestión de empresa/i)).not.toBeInTheDocument()
   })
 
-  it('login redirige al panel según rol y guarda el token', async () => {
-    const user = userEvent.setup()
-    vi.spyOn(api, 'login').mockResolvedValue({
-      access_token: makeToken('supervisor'),
-      token_type: 'bearer',
-    })
+  it('solo ofrece la demo: no hay formulario de usuario y contraseña', () => {
     renderApp('/login')
-    // Click "Tengo cuenta propia" to show the credentials form
-    await user.click(screen.getByRole('button', { name: /Tengo cuenta propia/i }))
-    await user.type(screen.getByLabelText(/Usuario/i), 'supervisor@demo.local')
-    await user.type(screen.getByLabelText(/Contraseña/i), 'kavana')
-    await user.click(screen.getByRole('button', { name: /Entrar/i }))
-    expect(await screen.findByRole('navigation', { name: 'Vistas del panel' })).toBeInTheDocument()
-    expect(sessionStorage.getItem('kavana_token')).toBeTruthy()
+    expect(screen.queryByLabelText(/Usuario/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Contraseña/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Entrar/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Proyecto demo')).toBeInTheDocument()
   })
 
   it('muestra botones de acceso rápido a la demo en el login', () => {
     renderApp('/login')
-    expect(screen.getByText('Acceso rápido a la demo (sin credenciales)')).toBeInTheDocument()
+    expect(screen.getByText('Probar la demo, sin registro')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Operario/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Supervisor/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Materias Primas/i })).toBeInTheDocument()

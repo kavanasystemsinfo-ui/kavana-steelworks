@@ -4,20 +4,34 @@ import { api, getJwtPayload, ApiError } from '../lib/api'
 import { HOME_BY_ROLE, type Role } from '../lib/roles'
 
 const DEMO_ROLES = [
-  { key: 'operator', label: 'Operario', description: 'Registra producción en la línea' },
-  { key: 'supervisor', label: 'Supervisor', description: 'Ve la planta entera, OEE y paradas' },
-  { key: 'materials', label: 'Materias Primas', description: 'Recibe bobinas, gestiona stock y calidad' },
-  { key: 'admin', label: 'Admin', description: 'Configura puestos, usuarios y catálogos' },
+  { key: 'operator', label: 'Operario', description: 'Registra producción', icono: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20c0-4 4-6 8-6s8 2 8 6' },
+  { key: 'supervisor', label: 'Supervisor', description: 'Planta, OEE y paradas', icono: 'M5 20v-7M12 20V5M19 20v-10' },
+  { key: 'materials', label: 'Materias Primas', description: 'Bobinas y stock', icono: 'M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12 4 7.5' },
+  { key: 'admin', label: 'Admin', description: 'Puestos y catálogos', icono: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM8 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z' },
 ] as const
+
+const VENTAJAS = [
+  'Órdenes y puestos al momento',
+  'Controles de calidad con cotas',
+  'OEE y paradas explicadas',
+]
+
+function Icono({ d, className = 'h-4 w-4' }: { d: string; className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  )
+}
 
 type DemoRoleKey = typeof DEMO_ROLES[number]['key']
 
-/** Login industrial: botones de rol para demo, formulario plegable para cuentas propias. */
+/**
+ * Pantalla de entrada: formulario de cuenta siempre visible y, debajo, el acceso a la demo por rol.
+ * En pantallas anchas lleva a la izquierda una columna que explica qué es el producto.
+ */
 export function LoginPage() {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const [showCredentials, setShowCredentials] = useState(false)
   const [demoLoggingIn, setDemoLoggingIn] = useState<string | null>(null)
   const navigate = useNavigate()
 
@@ -65,127 +79,80 @@ export function LoginPage() {
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    try {
-      const data = await api.login(email, password)
-      sessionStorage.setItem('kavana_token', data.access_token)
-      goHomeByRole()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error de conexión')
-    }
-  }
-
   return (
     <div className="min-h-screen bg-kavana-dark flex items-center justify-center p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm bg-kavana-surface border border-kavana-border rounded-sm p-6 space-y-4"
-      >
-        <h1 className="label-industrial text-kavana-orange text-lg">
-          KAVANA Steelworks
-        </h1>
-        <p className="text-kavana-text-dim text-sm">
-          MES/MOM para el sector metalúrgico
-        </p>
+      <div className="w-full max-w-sm lg:max-w-4xl grid lg:grid-cols-[1fr_1.05fr] bg-kavana-surface border border-kavana-border rounded-sm overflow-hidden">
+        {/* Columna del producto */}
+        <div className="p-6 lg:p-8 lg:border-r border-kavana-border lg:bg-kavana-dark/40 flex flex-col justify-between gap-8">
+          <div>
+            <div className="flex items-center gap-3 lg:mb-8">
+              <img src="/kavana-logo.png" alt="" className="h-9 w-9" width={36} height={36} />
+              <h1 className="label-industrial text-kavana-orange text-lg">KAVANA Steelworks</h1>
+            </div>
+            <div className="hidden lg:block">
+              <p className="text-2xl font-medium leading-tight text-kavana-text">
+                Toda la planta,
+                <br />
+                en una sola pantalla
+              </p>
+              <p className="mt-3 text-sm leading-relaxed text-kavana-text-dim">
+                MES/MOM para fabricación metalúrgica: órdenes, calidad y paradas desde el puesto hasta el despacho.
+              </p>
+            </div>
+          </div>
+          <ul className="hidden lg:block space-y-3 text-sm text-kavana-text-dim">
+            {VENTAJAS.map((v) => (
+              <li key={v} className="flex items-center gap-3">
+                <span className="h-1.5 w-1.5 rounded-full bg-kavana-orange" aria-hidden="true" />
+                {v}
+              </li>
+            ))}
+          </ul>
+        </div>
 
-        {/* Demo role buttons */}
-        <div className="space-y-3 mb-6">
-          <p className="label-industrial text-xs text-kavana-text-dim text-center">
-            Acceso rápido a la demo (sin credenciales)
-          </p>
-          <div className="space-y-2" role="group" aria-label="Roles de demo">
-            {DEMO_ROLES.map(({ key, label, description }) => (
+        {/* Columna de acceso */}
+        <div className="p-6 lg:p-8 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-medium text-kavana-text">Probar la demo, sin registro</h2>
+            <span className="label-industrial text-[11px] px-2 py-1 border border-kavana-orange/60 text-kavana-orange rounded-sm shrink-0">
+              Proyecto demo
+            </span>
+          </div>
+          <p className="text-sm text-kavana-text-dim">Elige un rol para entrar a la planta simulada.</p>
+
+          {error && (
+            <p role="alert" className="text-kavana-danger text-sm border border-kavana-danger/40 rounded-sm p-2">
+              {error}
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Roles de demo">
+            {DEMO_ROLES.map(({ key, label, description, icono }) => (
               <button
                 key={key}
                 type="button"
                 disabled={demoLoggingIn === key}
                 onClick={() => handleDemoLogin(key)}
-                className="w-full text-left rounded-sm p-4 border transition-all active:scale-[0.99] flex items-center gap-3 bg-kavana-dark/50 border-kavana-border hover:bg-kavana-dark hover:border-kavana-orange text-kavana-text disabled:opacity-50 disabled:cursor-not-allowed"
+                className="text-left rounded-sm p-4 border transition-all active:scale-[0.99] bg-kavana-dark/50 border-kavana-border hover:bg-kavana-dark hover:border-kavana-orange text-kavana-text disabled:opacity-50 disabled:cursor-not-allowed"
                 aria-busy={demoLoggingIn === key}
               >
-                <span className="font-bold text-base text-kavana-text">{label}</span>
-                <span className="text-sm text-kavana-text-dim">{description}</span>
-                {demoLoggingIn === key && (
-                  <span className="ml-auto animate-spin h-5 w-5 border-2 border-kavana-orange border-t-transparent rounded-full" aria-hidden="true" />
-                )}
+                <span className="flex items-center gap-2 font-medium text-sm">
+                  <Icono d={icono} className="h-4 w-4 text-kavana-orange shrink-0" />
+                  {label}
+                  {demoLoggingIn === key && (
+                    <span className="ml-auto animate-spin h-4 w-4 border-2 border-kavana-orange border-t-transparent rounded-full" aria-hidden="true" />
+                  )}
+                </span>
+                <span className="mt-1 block text-xs text-kavana-text-dim">{description}</span>
               </button>
             ))}
           </div>
-        </div>
 
-        {/* Divider */}
-        <div className="relative mb-6 text-kavana-text-dim">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-kavana-border" />
-          </div>
-          <div className="relative flex justify-center text-xs">
-            <span className="bg-kavana-surface px-2">O</span>
-          </div>
+          <p className="text-[11px] text-center text-kavana-text-dim">
+            Datos simulados de una planta de estanterías metálicas
+          </p>
         </div>
-
-        {/* Foldable credentials form */}
-        <div className="space-y-5">
-          <button
-            type="button"
-            onClick={() => setShowCredentials(!showCredentials)}
-            className="w-full flex items-center justify-between font-medium text-sm rounded-sm py-2 px-3 transition-colors text-kavana-text-dim hover:text-kavana-text hover:bg-kavana-dark/50"
-            aria-expanded={showCredentials}
-          >
-            <span>Tengo cuenta propia</span>
-            <svg
-              className={`h-5 w-5 transition-transform text-kavana-text-dim ${showCredentials ? 'rotate-180' : ''}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-
-          {showCredentials && (
-            <div className="space-y-4 animate-slide-down">
-              {error && (
-                <p className="text-kavana-danger text-sm border border-kavana-danger/40 rounded-sm p-2">
-                  {error}
-                </p>
-              )}
-              <label className="block">
-                <span className="label-industrial text-xs text-kavana-text-dim" id="label-email">Usuario</span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 w-full bg-kavana-dark border border-kavana-border rounded-sm px-3 py-2 min-h-[48px] text-kavana-text focus:border-kavana-orange outline-none"
-                  required
-                  placeholder="usuario@empresa.com"
-                  aria-labelledby="label-email"
-                />
-              </label>
-              <label className="block">
-                <span className="label-industrial text-xs text-kavana-text-dim" id="label-password">Contraseña</span>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full bg-kavana-dark border border-kavana-border rounded-sm px-3 py-2 min-h-[48px] text-kavana-text focus:border-kavana-orange outline-none"
-                  required
-                  placeholder="••••••••"
-                  aria-labelledby="label-password"
-                />
-              </label>
-              <button
-                type="submit"
-                className="w-full min-h-[52px] bg-kavana-orange text-black font-bold uppercase tracking-widest rounded-sm hover:opacity-90 transition-opacity"
-              >
-                Entrar
-              </button>
-            </div>
-          )}
-        </div>
-      </form>
+      </div>
     </div>
   )
 }
