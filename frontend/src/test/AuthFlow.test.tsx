@@ -28,7 +28,7 @@ describe('Guard de rutas por rol (Fase 6)', () => {
     renderApp('/operario')
     expect(screen.getByText(/KAVANA Steelworks/)).toBeInTheDocument()
     // Just verify we can find the login form (it's async due to redirect)
-    await screen.findByText(/Acceso rápido a la demo \(sin credenciales\)/i)
+    await screen.findByText(/Probar la demo, sin registro/i)
   })
 
   it('operario entra en /operario y no ve el nav de supervisor', () => {
@@ -90,8 +90,6 @@ describe('Guard de rutas por rol (Fase 6)', () => {
       token_type: 'bearer',
     })
     renderApp('/login')
-    // Click "Tengo cuenta propia" to show the credentials form
-    await user.click(screen.getByRole('button', { name: /Tengo cuenta propia/i }))
     await user.type(screen.getByLabelText(/Usuario/i), 'supervisor@demo.local')
     await user.type(screen.getByLabelText(/Contraseña/i), 'kavana')
     await user.click(screen.getByRole('button', { name: /Entrar/i }))
@@ -99,9 +97,17 @@ describe('Guard de rutas por rol (Fase 6)', () => {
     expect(sessionStorage.getItem('kavana_token')).toBeTruthy()
   })
 
+  it('el formulario de cuenta está a la vista y deja claro que es un proyecto demo', () => {
+    renderApp('/login')
+    expect(screen.getByLabelText(/Usuario/i)).toBeVisible()
+    expect(screen.getByLabelText(/Contraseña/i)).toBeVisible()
+    expect(screen.getByRole('button', { name: /Entrar/i })).toBeVisible()
+    expect(screen.getByText('Proyecto demo')).toBeInTheDocument()
+  })
+
   it('muestra botones de acceso rápido a la demo en el login', () => {
     renderApp('/login')
-    expect(screen.getByText('Acceso rápido a la demo (sin credenciales)')).toBeInTheDocument()
+    expect(screen.getByText('Probar la demo, sin registro')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Operario/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Supervisor/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Materias Primas/i })).toBeInTheDocument()
