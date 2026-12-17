@@ -169,10 +169,17 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
     ],
     produccion: [
       {
+        id: 'sv-turnos',
+        anchor: '[aria-label="Turnos del día"]',
+        title: 'Los tres turnos del día',
+        content: 'Lo que hizo cada turno: piezas, material, chatarra, paradas y controles. Cambia de día arriba a la derecha y pulsa un turno para abrir su informe.',
+        action: vista('produccion'),
+      },
+      {
         id: 'sv-informe',
         anchor: '#informe',
         title: 'Informe de turno',
-        content: 'Piezas, consumo, merma, autocontroles e incidencias de cada puesto. Se descarga en CSV o se imprime en PDF.',
+        content: 'El detalle del turno elegido, puesto por puesto. Se descarga en CSV o se imprime en PDF.',
         action: vista('produccion'),
         siguiente: 'calidad',
       },
@@ -182,7 +189,7 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
         id: 'sv-calidad',
         anchor: A('sv-calidad'),
         title: 'Los autocontroles',
-        content: 'Los últimos controles que han hecho los operarios, con sus medidas.',
+        content: 'Arriba, cuántos controles se han hecho hoy y cuántos han salido mal. Debajo, los últimos de los operarios con sus medidas; «Con fallos» deja solo los que no salieron conformes.',
         action: vista('calidad'),
       },
       {
@@ -213,7 +220,7 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
         id: 'sv-incidencias',
         anchor: '#incidencias',
         title: 'Incidencias de planta',
-        content: 'Las incidencias reportadas, para revisarlas y resolverlas.',
+        content: 'Las incidencias que reportan los operarios. Salen primero las pendientes, que son las que se pueden resolver; las ya resueltas están en su pestaña.',
         siguiente: 'ordenes',
       },
     ],

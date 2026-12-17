@@ -5,13 +5,27 @@ import { EntregasDeLaPlanta, VistaParadas } from '../components/BloquesPlanta'
 import { FichaPuesto } from '../components/FichaPuesto'
 import { FichaTrazabilidadVista } from '../components/FichaTrazabilidadVista'
 import { InformeTurno } from '../components/InformeTurno'
+import { TurnosDelDia } from '../components/TurnosDelDia'
 import { ModoTv } from '../components/ModoTv'
 import { VistaCostes } from '../components/VistaCostes'
 import { VistaMaterial } from '../components/VistaMaterial'
 import { VistaPlanta } from '../components/VistaPlanta'
 import { VistaTurno, type DestinoTurno } from '../components/VistaTurno'
 import { PanelLayout } from '../panel/PanelLayout'
-import { Selector } from '../panel/ui'
+import { KpiCard, Pastilla, Selector } from '../panel/ui'
+import {
+  contarIncidencias,
+  esPendiente,
+  filtrarControles,
+  filtrarIncidencias,
+  resumenCalidad,
+  type FiltroControles,
+  type FiltroIncidencias,
+  type TurnoId,
+} from '../panel/secciones'
+import { turnoActual } from '../lib/tiempo'
+import { fmtNum } from '../panel/formato'
+import type { Tono } from '../panel/tokens'
 import { useTurno } from '../panel/turno'
 import { useMostrarCostes } from '../panel/opciones'
 import { vistaDeUrl, type Vista } from '../panel/vistas'
@@ -85,6 +99,11 @@ export function SupervisorPage() {
   const [incError, setIncError] = useState('')
   const [incMsg, setIncMsg] = useState('')
   const [resolviendoId, setResolviendoId] = useState<string | null>(null)
+  const [filtroInc, setFiltroInc] = useState<FiltroIncidencias>('pendientes')
+  const [incVisibles, setIncVisibles] = useState(10)
+  // Fecha y turno del informe: los comparte con "Turnos del día" de la sección Producción
+  const [informeFecha, setInformeFecha] = useState(() => turnoActual().fecha)
+  const [informeTurno, setInformeTurno] = useState<TurnoId>(() => turnoActual().turno)
   const [resForm, setResForm] = useState({
     estado: 'resuelta',
     resolucion_tipo: '',
@@ -92,6 +111,9 @@ export function SupervisorPage() {
     tiempo_parada_min: '',
     coste: '',
   })
+
+  const cuentaInc = contarIncidencias(incidencias)
+  const incFiltradas = filtrarIncidencias(incidencias, filtroInc)
 
   const cargarIncidencias = () => {
     api.listIncidencias?.().then((data) => {
@@ -217,10 +239,22 @@ export function SupervisorPage() {
               <div className="flex flex-col gap-6">
                 <Cabecera titulo="Producción" texto="Lo que se ha hecho en cada turno." />
 
+                <TurnosDelDia
+                  fecha={informeFecha}
+                  turno={informeTurno}
+                  onFecha={setInformeFecha}
+                  onTurno={setInformeTurno}
+                />
+
                 {/* Informe de turno exportable (adopción de Reports del legacy) */}
                 <div id="informe" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
                   <h2 className="m-0 text-lg font-bold text-p-texto">Informe de turno</h2>
-                  <InformeTurno />
+                  <InformeTurno
+                    fecha={informeFecha}
+                    turno={informeTurno}
+                    onFecha={setInformeFecha}
+                    onTurno={(t) => setInformeTurno(t as TurnoId)}
+                  />
                 </div>
               </div>
             )}
@@ -294,9 +328,23 @@ export function SupervisorPage() {
                       Incidencias de planta
                     </h2>
                     <span className="text-[10px] text-kavana-text-dim">
-                      {incidencias.length} reportadas
+                      {cuentaInc.pendientes} pendientes · {cuentaInc.total} reportadas
                     </span>
                   </div>
+
+                  <Selector
+                    opciones={[
+                      { valor: 'pendientes', texto: `Pendientes (${cuentaInc.pendientes})` },
+                      { valor: 'resueltas', texto: `Resueltas (${cuentaInc.resueltas})` },
+                      { valor: 'todas', texto: `Todas (${cuentaInc.total})` },
+                    ]}
+                    valor={filtroInc}
+                    onCambio={(f) => {
+                      setFiltroInc(f)
+                      setIncVisibles(10)
+                    }}
+                    etiqueta="Incidencias"
+                  />
 
                   {incMsg && (
                     <p className="text-kavana-ok text-sm border border-kavana-ok/40 rounded-sm p-2">
@@ -310,10 +358,17 @@ export function SupervisorPage() {
                       Sin incidencias reportadas.
                     </p>
                   )}
+                  {incidencias.length > 0 && incFiltradas.length === 0 && (
+                    <p className="text-kavana-text-dim text-sm">
+                      {filtroInc === 'pendientes'
+                        ? `No hay incidencias pendientes. Las ${cuentaInc.resueltas} resueltas están en «Resueltas».`
+                        : 'No hay incidencias en esta lista.'}
+                    </p>
+                  )}
 
-                  {incidencias.length > 0 && (
+                  {incFiltradas.length > 0 && (
                     <ul className="space-y-3">
-                      {incidencias.map((inc) => (
+                      {incFiltradas.slice(0, incVisibles).map((inc) => (
                         <li key={inc.id} className="border-t border-kavana-border pt-2 text-sm">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
@@ -342,8 +397,10 @@ export function SupervisorPage() {
                               )}
                             </div>
                             <div className="flex flex-col items-end gap-1">
-                              <span className="mono-data text-xs uppercase">{inc.estado}</span>
-                              {inc.estado !== 'cerrada' && (
+                              <Pastilla tono={ESTADO_INCIDENCIA[inc.estado]?.tono ?? 'gris'}>
+                                {ESTADO_INCIDENCIA[inc.estado]?.texto ?? inc.estado}
+                              </Pastilla>
+                              {esPendiente(inc.estado) && (
                                 <button
                                   type="button"
                                   onClick={() => setResolviendoId(inc.id)}
@@ -426,6 +483,15 @@ export function SupervisorPage() {
                       ))}
                     </ul>
                   )}
+                  {incFiltradas.length > incVisibles && (
+                    <button
+                      type="button"
+                      onClick={() => setIncVisibles((n) => n + 20)}
+                      className="min-h-[40px] w-full border border-p-borde rounded-[8px] bg-transparent text-sm font-semibold text-p-texto2 hover:text-p-texto cursor-pointer"
+                    >
+                      Ver más ({incFiltradas.length - incVisibles} restantes)
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -459,6 +525,13 @@ export function SupervisorPage() {
       </PanelLayout>
     </>
   )
+}
+
+const ESTADO_INCIDENCIA: Record<string, { texto: string; tono: Tono }> = {
+  abierta: { texto: 'Abierta', tono: 'mal' },
+  en_revision: { texto: 'En revisión', tono: 'aviso' },
+  resuelta: { texto: 'Resuelta', tono: 'ok' },
+  cerrada: { texto: 'Cerrada', tono: 'gris' },
 }
 
 const ESTADOS_ORDEN: Record<string, { label: string; badge: string }> = {
@@ -1077,91 +1150,162 @@ const ESTADOS_CALIDAD: Record<string, { label: string; badge: string }> = {
   rework: { label: 'Retrabajo', badge: 'border-kavana-orange text-kavana-orange' },
 }
 
-/** Bandeja de calidad (Fase A3): últimos autocontroles de la planta. */
+/** Bandeja de calidad (Fase A3): resumen de hoy y últimos autocontroles de la planta. */
 function QualityBoard() {
   const [records, setRecords] = useState<QualityRecordOut[]>([])
+  const [cargado, setCargado] = useState(false)
   const [err, setErr] = useState('')
   const [abierto, setAbierto] = useState<string | null>(null)
+  const [filtro, setFiltro] = useState<FiltroControles>('todos')
+  const [visibles, setVisibles] = useState(10)
 
   useEffect(() => {
     api
-      .getQualityRecords(10)
-      .then((r) => setRecords(r.records))
+      .getQualityRecords(200)
+      .then((r) => {
+        setRecords(r.records)
+        setCargado(true)
+      })
       .catch(() => setErr('No se pudieron cargar los registros de calidad'))
   }, [])
 
-  return (
-    <div className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="m-0 text-lg font-bold text-p-texto">Autocontroles de calidad</h2>
-        <span className="text-[10px] text-kavana-text-dim">{records.length} últimos</span>
-      </div>
+  const hoy = resumenCalidad(records)
+  const fallos = records.filter((r) => r.overall_status !== 'approved').length
+  const lista = filtrarControles(records, filtro)
 
-      {err && <p className="text-kavana-danger text-sm">{err}</p>}
-      {!err && records.length === 0 && (
-        <p className="text-kavana-text-dim text-sm">Sin autocontroles registrados.</p>
+  return (
+    <div className="flex flex-col gap-6">
+      {cargado && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-label="Resumen de calidad de hoy">
+          <KpiCard
+            label="Controles hoy"
+            valor={hoy.total === 0 ? '--' : fmtNum(hoy.total)}
+            contexto={hoy.total === 0 ? 'Aún no hay controles hoy.' : `${fmtNum(hoy.conformes)} conformes`}
+          />
+          <KpiCard
+            label="Conformes"
+            valor={hoy.pct === null ? '--' : fmtNum(hoy.pct)}
+            unidad={hoy.pct === null ? undefined : '%'}
+            barra={hoy.pct === null ? undefined : { pct: hoy.pct, tono: hoy.noConformes === 0 ? 'ok' : 'aviso' }}
+            contexto="Controles aprobados sobre los de hoy."
+          />
+          <KpiCard
+            label="No conformes hoy"
+            valor={fmtNum(hoy.noConformes)}
+            estado={
+              hoy.total === 0
+                ? undefined
+                : hoy.noConformes === 0
+                  ? { texto: 'Ninguno', tono: 'ok' }
+                  : { texto: 'Revisar', tono: 'mal' }
+            }
+            contexto={
+              hoy.noConformes === 0
+                ? 'Ningún control rechazado ni a retrabajar.'
+                : 'Rechazados o a retrabajar. Filtra «Con fallos» para verlos.'
+            }
+          />
+        </div>
       )}
 
-      <ul className="space-y-2">
-        {records.map((r) => {
-          const est = ESTADOS_CALIDAD[r.overall_status] ?? {
-            label: r.overall_status,
-            badge: '',
-          }
-          const pasan = r.measurements.filter((m) => m.is_passed).length
-          const total = r.measurements.length
-          return (
-            <li key={r.id} className="border-t border-kavana-border pt-2 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="mono-data">{r.workstation_id ?? '—'}</p>
-                  <p className="text-kavana-text-dim text-xs">
-                    {r.operator?.name ?? '—'} ·{' '}
-                    {new Date(r.created_at).toLocaleString('es-ES')}
-                    {total > 0 ? ` · ${pasan}/${total} controles conformes` : ''}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`mono-data text-[10px] uppercase px-2 py-0.5 border rounded-sm ${est.badge}`}
-                  >
-                    {est.label}
-                  </span>
-                  {total > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setAbierto(abierto === r.id ? null : r.id)}
-                      className="text-kavana-text-dim text-xs uppercase tracking-widest hover:underline"
-                    >
-                      {abierto === r.id ? 'Ocultar' : 'Medidas'}
-                    </button>
-                  )}
-                </div>
-              </div>
+      <div className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="m-0 text-lg font-bold text-p-texto">Autocontroles de calidad</h2>
+          <Selector
+            opciones={[
+              { valor: 'todos', texto: `Todos (${records.length})` },
+              { valor: 'fallos', texto: `Con fallos (${fallos})` },
+            ]}
+            valor={filtro}
+            onCambio={(f) => {
+              setFiltro(f)
+              setVisibles(10)
+            }}
+            etiqueta="Filtro de controles"
+          />
+        </div>
 
-              {abierto === r.id && (
-                <ul className="mt-2 space-y-1 text-xs">
-                  {r.measurements.map((m, i) => (
-                    <li key={i} className="flex items-center justify-between gap-2">
-                      <span className={m.is_passed ? 'text-kavana-ok' : 'text-kavana-danger'}>
-                        {m.is_passed ? '✓' : '✗'} {m.check_name}
-                      </span>
-                      <span className="mono-data text-kavana-text-dim">
-                        {String(m.value_entered)}
-                        {m.nominal != null
-                          ? ` (nominal ${m.nominal}${m.tol_plus != null ? ` +${m.tol_plus}` : ''}${
-                              m.tol_minus != null ? ` -${m.tol_minus}` : ''
-                            })`
-                          : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+        {err && <p className="text-kavana-danger text-sm">{err}</p>}
+        {!err && cargado && records.length === 0 && (
+          <p className="text-kavana-text-dim text-sm">Sin autocontroles registrados.</p>
+        )}
+        {!err && records.length > 0 && lista.length === 0 && (
+          <p className="text-kavana-text-dim text-sm">
+            Ningún control con fallos entre los {records.length} últimos.
+          </p>
+        )}
+
+        <ul className="space-y-2">
+          {lista.slice(0, visibles).map((r) => {
+            const est = ESTADOS_CALIDAD[r.overall_status] ?? {
+              label: r.overall_status,
+              badge: '',
+            }
+            const pasan = r.measurements.filter((m) => m.is_passed).length
+            const total = r.measurements.length
+            return (
+              <li key={r.id} className="border-t border-kavana-border pt-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="mono-data">{r.workstation_id ?? '—'}</p>
+                    <p className="text-kavana-text-dim text-xs">
+                      {r.operator?.name ?? '—'} ·{' '}
+                      {new Date(r.created_at).toLocaleString('es-ES')}
+                      {total > 0 ? ` · ${pasan}/${total} controles conformes` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`mono-data text-[10px] uppercase px-2 py-0.5 border rounded-sm ${est.badge}`}
+                    >
+                      {est.label}
+                    </span>
+                    {total > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAbierto(abierto === r.id ? null : r.id)}
+                        className="text-kavana-text-dim text-xs uppercase tracking-widest hover:underline"
+                      >
+                        {abierto === r.id ? 'Ocultar' : 'Medidas'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {abierto === r.id && (
+                  <ul className="mt-2 space-y-1 text-xs">
+                    {r.measurements.map((m, i) => (
+                      <li key={i} className="flex items-center justify-between gap-2">
+                        <span className={m.is_passed ? 'text-kavana-ok' : 'text-kavana-danger'}>
+                          {m.is_passed ? '✓' : '✗'} {m.check_name}
+                        </span>
+                        <span className="mono-data text-kavana-text-dim">
+                          {String(m.value_entered)}
+                          {m.nominal != null
+                            ? ` (nominal ${m.nominal}${m.tol_plus != null ? ` +${m.tol_plus}` : ''}${
+                                m.tol_minus != null ? ` -${m.tol_minus}` : ''
+                              })`
+                            : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+
+        {lista.length > visibles && (
+          <button
+            type="button"
+            onClick={() => setVisibles((n) => n + 20)}
+            className="min-h-[40px] w-full border border-p-borde rounded-[8px] bg-transparent text-sm font-semibold text-p-texto2 hover:text-p-texto cursor-pointer"
+          >
+            Ver más ({lista.length - visibles} restantes)
+          </button>
+        )}
+      </div>
     </div>
   )
 }

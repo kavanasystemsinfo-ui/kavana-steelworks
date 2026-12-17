@@ -767,7 +767,7 @@ describe('Incidencias de planta en el Supervisor (spec 04 §3.3)', () => {
 
     expect(await screen.findByText('Incidencias de planta')).toBeInTheDocument()
     expect(screen.getByText('Atasco de bobina en la cizalla')).toBeInTheDocument()
-    expect(screen.getByText('abierta')).toBeInTheDocument()
+    expect(screen.getByText('Abierta')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /resolver/i })).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
@@ -847,6 +847,138 @@ describe('Incidencias de planta en el Supervisor (spec 04 §3.3)', () => {
     expect(
       await screen.findByAltText(/evidencia de atasco de bobina/i),
     ).toHaveAttribute('src', 'data:image/png;base64,AAAA')
+    vi.unstubAllGlobals()
+  })
+})
+
+/** stubApi + rutas propias: lo que no se pasa aquí lo contesta el stub de siempre. */
+function stubConRutas(rutas: Record<string, unknown>, opts: Parameters<typeof stubApi>[0] = {}) {
+  stubApi(opts)
+  const base = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<unknown>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      for (const [ruta, cuerpo] of Object.entries(rutas)) {
+        if (url.includes(ruta)) return Promise.resolve({ ok: true, json: async () => cuerpo })
+      }
+      return base(url, init)
+    }),
+  )
+}
+
+describe('Producción, Calidad y Paradas completas (T-194, fase 2)', () => {
+  const ahora = new Date().toISOString()
+  const control = (id: string, estado: string, puesto = 'PERF-LAR') => ({
+    id,
+    order_id: null,
+    workstation_id: puesto,
+    overall_status: estado,
+    notes: null,
+    created_at: ahora,
+    operator: { id: 'o1', name: 'Operario Demo' },
+    measurements: [],
+  })
+
+  it('Producción pone los tres turnos del día uno al lado del otro', async () => {
+    stubApi()
+    renderPage('/supervisor?vista=produccion')
+
+    const region = await screen.findByRole('region', { name: 'Turnos del día' })
+    for (const nombre of ['Turno A, 06:00–14:00', 'Turno B, 14:00–22:00', 'Turno C, 22:00–06:00']) {
+      expect(await within(region).findByRole('button', { name: nombre })).toBeInTheDocument()
+    }
+    // el stub devuelve el mismo informe a los tres: 42 piezas y 1 control no conforme en cada uno
+    expect(await within(region).findAllByText('42')).toHaveLength(3)
+    expect(within(region).getAllByText('No conformes')).toHaveLength(3)
+    vi.unstubAllGlobals()
+  })
+
+  it('pulsar un turno lo abre en el informe de abajo', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    renderPage('/supervisor?vista=produccion')
+
+    const region = await screen.findByRole('region', { name: 'Turnos del día' })
+    await user.click(await within(region).findByRole('button', { name: 'Turno C, 22:00–06:00' }))
+
+    expect(screen.getByLabelText('Turno')).toHaveValue('C')
+    expect(within(region).getByRole('button', { name: 'Turno C, 22:00–06:00' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it('Calidad resume los controles de hoy y deja filtrar los que fallaron', async () => {
+    const user = userEvent.setup()
+    stubConRutas({
+      '/quality/records': {
+        success: true,
+        records: [
+          control('c1', 'approved', 'PERF-LAR'),
+          control('c2', 'approved', 'MON-1'),
+          control('c3', 'rejected', 'PIN-1'),
+          control('c4', 'approved', 'PRE-1'),
+        ],
+      },
+    })
+    renderPage('/supervisor?vista=calidad')
+
+    const resumen = await screen.findByLabelText('Resumen de calidad de hoy')
+    expect(within(resumen).getByText('Controles hoy').closest('article')).toHaveTextContent('4')
+    expect(within(resumen).getByText('Conformes').closest('article')).toHaveTextContent('75')
+    expect(within(resumen).getByText('No conformes hoy').closest('article')).toHaveTextContent('Revisar')
+
+    await user.click(screen.getByRole('button', { name: 'Con fallos (1)' }))
+    expect(screen.getByText('PIN-1')).toBeInTheDocument()
+    expect(screen.queryByText('PERF-LAR')).not.toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('Calidad sin fallos hoy lo dice y no pide revisar nada', async () => {
+    stubConRutas({ '/quality/records': { success: true, records: [control('c1', 'approved')] } })
+    renderPage('/supervisor?vista=calidad')
+
+    const resumen = await screen.findByLabelText('Resumen de calidad de hoy')
+    expect(within(resumen).getByText('No conformes hoy').closest('article')).toHaveTextContent('Ninguno')
+    vi.unstubAllGlobals()
+  })
+
+  it('Incidencias: lo pendiente va primero y lo ya resuelto no ofrece "Resolver"', async () => {
+    const user = userEvent.setup()
+    stubConRutas({
+      '/api/v1/incidencias': {
+        success: true,
+        incidencias: [
+          { ...incidenciaDemo, id: 'I1', descripcion: 'Atasco pendiente' },
+          { ...incidenciaDemo, id: 'I2', descripcion: 'Fuga ya arreglada', estado: 'resuelta' },
+        ],
+      },
+    })
+    renderPage('/supervisor?vista=paradas')
+
+    expect(await screen.findByText('Atasco pendiente')).toBeInTheDocument()
+    expect(screen.queryByText('Fuga ya arreglada')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^resolver$/i })).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Resueltas (1)' }))
+    expect(screen.getByText('Fuga ya arreglada')).toBeInTheDocument()
+    expect(screen.queryByText('Atasco pendiente')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^resolver$/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Resuelta')).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('Incidencias: sin pendientes lo dice y manda a las resueltas', async () => {
+    stubConRutas({
+      '/api/v1/incidencias': {
+        success: true,
+        incidencias: [{ ...incidenciaDemo, id: 'I2', estado: 'resuelta' }],
+      },
+    })
+    renderPage('/supervisor?vista=paradas')
+
+    expect(await screen.findByText(/No hay incidencias pendientes/)).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 })
