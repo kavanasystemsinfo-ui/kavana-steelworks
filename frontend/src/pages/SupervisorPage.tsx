@@ -12,9 +12,13 @@ import { VistaMaterial } from '../components/VistaMaterial'
 import { VistaPlanta } from '../components/VistaPlanta'
 import { VistaTurno, type DestinoTurno } from '../components/VistaTurno'
 import { PanelLayout } from '../panel/PanelLayout'
-import { KpiCard, Pastilla, Selector } from '../panel/ui'
+import { BarraProgreso, KpiCard, Pastilla, Selector } from '../panel/ui'
 import {
   contarIncidencias,
+  contarOrdenes,
+  filtrarOrdenes,
+  type FiltroOrdenes,
+  type SeguimientoOrden,
   esPendiente,
   filtrarControles,
   filtrarIncidencias,
@@ -25,9 +29,9 @@ import {
   type TurnoId,
 } from '../panel/secciones'
 import { turnoActual } from '../lib/tiempo'
-import { fmtDuracion, fmtNum, fmtTramo, horaPlanta } from '../panel/formato'
+import { fmtDuracion, fmtEntrega, fmtNum, fmtTramo, horaPlanta } from '../panel/formato'
 import type { Tono } from '../panel/tokens'
-import { useTurno } from '../panel/turno'
+import { ESTADO_ORDEN, useTurno } from '../panel/turno'
 import { useMostrarCostes } from '../panel/opciones'
 import { vistaDeUrl, type Vista } from '../panel/vistas'
 import type {
@@ -513,7 +517,7 @@ export function SupervisorPage() {
 
                 <EntregasDeLaPlanta />
                 <div id="ordenes">
-                  <OrdersManager onCambio={cargarOrders} />
+                  <OrdersManager onCambio={cargarOrders} seguimiento={turno.datos?.ordenes ?? []} />
                 </div>
               </div>
             )}
@@ -584,6 +588,28 @@ const ESTADO_INCIDENCIA: Record<string, { texto: string; tono: Tono }> = {
   cerrada: { texto: 'Cerrada', tono: 'gris' },
 }
 
+const PESTANAS_ORDEN: { valor: FiltroOrdenes; texto: string }[] = [
+  { valor: 'active', texto: 'En curso' },
+  { valor: 'draft', texto: 'Borradores' },
+  { valor: 'completed', texto: 'Completadas' },
+  { valor: 'cancelled', texto: 'Canceladas' },
+  { valor: 'todas', texto: 'Todas' },
+]
+
+/** Etiqueta de estado de la fila. Las órdenes en curso no la llevan: su etiqueta es
+ *  "A tiempo" / "En riesgo" / "Retraso", que dice más. */
+const ESTADO_FILA: Record<string, { texto: string; tono: Tono }> = {
+  draft: { texto: 'Borrador', tono: 'gris' },
+  completed: { texto: 'Completada', tono: 'ok' },
+  cancelled: { texto: 'Cancelada', tono: 'mal' },
+}
+
+const BTN = 'min-h-[36px] px-3.5 rounded-[8px] text-sm font-semibold border cursor-pointer disabled:opacity-40'
+const BTN_NEUTRO = 'bg-transparent text-p-texto2 border-p-borde hover:text-p-texto'
+const BTN_PRINCIPAL = 'bg-p-plan text-white border-p-plan hover:opacity-90'
+const BTN_OK = 'bg-p-ok text-white border-p-ok hover:opacity-90'
+const BTN_PELIGRO = 'bg-transparent text-p-mal border-p-mal-borde hover:bg-p-mal-bg'
+
 const ESTADOS_ORDEN: Record<string, { label: string; badge: string }> = {
   draft: { label: 'Borrador', badge: 'border-kavana-border text-kavana-text-dim' },
   active: { label: 'Activa', badge: 'border-kavana-orange text-kavana-orange' },
@@ -622,8 +648,17 @@ const inputSmCls =
   'bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm min-h-[40px] w-full'
 
 /** Gestión de órdenes (Fase A1): CRUD y máquina de estados desde la UI. */
-function OrdersManager({ onCambio }: { onCambio: () => void }) {
+function OrdersManager({
+  onCambio,
+  seguimiento,
+}: {
+  onCambio: () => void
+  seguimiento: SeguimientoOrden[]
+}) {
   const [orders, setOrders] = useState<OrderItem[]>([])
+  const [filtro, setFiltro] = useState<FiltroOrdenes>('active')
+  const [busqueda, setBusqueda] = useState('')
+  const [visibles, setVisibles] = useState(15)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -667,6 +702,15 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
     }, 50)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const lista = filtrarOrdenes(orders, seguimiento, filtro, busqueda)
+  const cuenta = contarOrdenes(orders)
+  const segPorNumero = new Map(seguimiento.map((x) => [x.numero, x]))
+
+  const cancelar = (o: OrderItem) => {
+    if (!window.confirm(`¿Cancelar la orden ${o.numero}? Dejará de aparecer en producción.`)) return
+    transitar(o, 'cancelled')
+  }
 
   const abrirForm = () => {
     const siguiente = !showForm
@@ -1046,76 +1090,125 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
         <p className="text-kavana-text-dim text-sm">Sin órdenes. Crea la primera desde aquí.</p>
       )}
 
-      <ul className="space-y-2">
-        {orders.map((o) => {
-          const est = ESTADOS_ORDEN[o.estado] ?? { label: o.estado, badge: '' }
+      {orders.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Selector
+            opciones={PESTANAS_ORDEN.map((p) => ({ valor: p.valor, texto: `${p.texto} (${cuenta[p.valor]})` }))}
+            valor={filtro}
+            onCambio={(f) => {
+              setFiltro(f)
+              setVisibles(15)
+            }}
+            etiqueta="Estado de las órdenes"
+          />
+          <input
+            type="search"
+            aria-label="Buscar órdenes"
+            placeholder="Buscar por n.º de orden, cliente, producto o puesto"
+            value={busqueda}
+            onChange={(e) => {
+              setBusqueda(e.target.value)
+              setVisibles(15)
+            }}
+            className="flex-1 min-w-[220px] min-h-[44px] px-3 rounded-[10px] border border-p-borde bg-p-tarjeta text-sm text-p-texto"
+          />
+        </div>
+      )}
+
+      {orders.length > 0 && lista.length === 0 && (
+        <p className="m-0 text-sm text-p-texto2">
+          {busqueda.trim()
+            ? 'Ninguna orden encaja con lo que buscas en esta pestaña.'
+            : 'No hay órdenes en esta pestaña.'}
+        </p>
+      )}
+
+      <ul className="m-0 p-0 list-none flex flex-col gap-2.5">
+        {lista.slice(0, visibles).map((o) => {
           const ocupada = ocupoId === o.id
+          const seg = segPorNumero.get(o.numero)
+          const pct = seg && seg.objetivo > 0 ? (seg.piezas / seg.objetivo) * 100 : null
+          const estOrden = seg ? ESTADO_ORDEN[seg.estado] : null
+          const pastilla = ESTADO_FILA[o.estado]
           return (
-            <li key={o.id} className="border-t border-kavana-border pt-2 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <li key={o.id} className="rounded-[10px] border border-p-borde p-3 text-sm">
+              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2">
                 <div className="min-w-0">
-                  <p className="mono-data font-semibold">{o.numero}</p>
-                  <p className="text-kavana-text-dim text-xs">
-                    {o.cliente ?? 'Sin cliente'}
-                    {o.fecha_entrega
-                      ? ` · entrega ${new Date(o.fecha_entrega).toLocaleDateString('es-ES')}`
-                      : ''}
+                  <p className="m-0 flex flex-wrap items-center gap-2">
+                    <span className="mono-data font-bold text-base text-p-texto">{o.numero}</span>
+                    {pastilla && <Pastilla tono={pastilla.tono}>{pastilla.texto}</Pastilla>}
+                  </p>
+                  <p className="m-0 text-xs text-p-texto2 truncate">
+                    {[o.cliente ?? 'Sin cliente', seg?.producto, seg?.puesto].filter(Boolean).join(' · ')}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`mono-data text-[10px] uppercase px-2 py-0.5 border rounded-sm ${est.badge}`}
-                  >
-                    {est.label}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => abrirDetalle(o)}
-                    className="text-kavana-text-dim text-xs uppercase tracking-widest hover:underline"
-                  >
-                    {detalle?.id === o.id ? 'Cerrar' : 'Detalle'}
-                  </button>
-                  {o.estado === 'draft' && (
+                <div className="min-w-0">
+                  {seg && pct !== null && (
                     <>
-                      <button
-                        type="button"
-                        disabled={ocupada}
-                        onClick={() => transitar(o, 'active')}
-                        className="text-kavana-orange text-xs uppercase tracking-widest hover:underline disabled:opacity-40"
-                      >
-                        Lanzar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={ocupada}
-                        onClick={() => eliminar(o)}
-                        className="text-red-400 text-xs uppercase tracking-widest hover:underline disabled:opacity-40"
-                      >
-                        Eliminar
-                      </button>
-                    </>
-                  )}
-                  {o.estado === 'active' && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={ocupada}
-                        onClick={() => transitar(o, 'completed')}
-                        className="text-kavana-ok text-xs uppercase tracking-widest hover:underline disabled:opacity-40"
-                      >
-                        Completar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={ocupada}
-                        onClick={() => transitar(o, 'cancelled')}
-                        className="text-red-400 text-xs uppercase tracking-widest hover:underline disabled:opacity-40"
-                      >
-                        Cancelar
-                      </button>
+                      <p className="m-0 mb-1 text-xs text-p-texto2">
+                        <strong className="text-p-texto">{fmtNum(seg.piezas)}</strong> de {fmtNum(seg.objetivo)}{' '}
+                        piezas · {fmtNum(Math.round(pct))} %
+                      </p>
+                      <BarraProgreso pct={pct} tono={estOrden?.tono ?? 'gris'} etiqueta={`Avance de ${o.numero}`} />
                     </>
                   )}
                 </div>
+                <div className="flex md:flex-col md:items-end items-center gap-x-3 gap-y-1">
+                  <span className="text-sm font-semibold text-p-texto whitespace-nowrap">
+                    {o.fecha_entrega ? `Entrega ${fmtEntrega(o.fecha_entrega)}` : 'Sin fecha de entrega'}
+                  </span>
+                  {estOrden && <Pastilla tono={estOrden.tono}>{estOrden.texto}</Pastilla>}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => abrirDetalle(o)}
+                  className={`${BTN} ${BTN_NEUTRO}`}
+                >
+                  {detalle?.id === o.id ? 'Cerrar detalle' : 'Detalle'}
+                </button>
+                {o.estado === 'draft' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => transitar(o, 'active')}
+                      className={`${BTN} ${BTN_PRINCIPAL}`}
+                    >
+                      Lanzar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => eliminar(o)}
+                      className={`${BTN} ${BTN_PELIGRO}`}
+                    >
+                      Eliminar
+                    </button>
+                  </>
+                )}
+                {o.estado === 'active' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => transitar(o, 'completed')}
+                      className={`${BTN} ${BTN_OK}`}
+                    >
+                      Completar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => cancelar(o)}
+                      className={`${BTN} ${BTN_PELIGRO}`}
+                    >
+                      Cancelar
+                    </button>
+                  </>
+                )}
               </div>
 
               {detalle?.id === o.id && (
@@ -1190,6 +1283,16 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
           )
         })}
       </ul>
+
+      {lista.length > visibles && (
+        <button
+          type="button"
+          onClick={() => setVisibles((n) => n + 20)}
+          className="min-h-[40px] w-full border border-p-borde rounded-[8px] bg-transparent text-sm font-semibold text-p-texto2 hover:text-p-texto cursor-pointer"
+        >
+          Ver más ({lista.length - visibles} restantes)
+        </button>
+      )}
     </div>
   )
 }

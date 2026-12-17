@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { QualityRecordOut } from '../lib/api'
+import type { OrderItem, QualityRecordOut } from '../lib/api'
 import {
   contarIncidencias,
+  contarOrdenes,
+  filtrarOrdenes,
+  type SeguimientoOrden,
   esConforme,
   filtrarControles,
   filtrarIncidencias,
@@ -108,5 +111,52 @@ describe('incidencias', () => {
     expect(filtrarIncidencias(lista, 'resueltas').map((i) => i.id)).toEqual([3, 4])
     expect(filtrarIncidencias(lista, 'todas')).toHaveLength(4)
     expect(contarIncidencias(lista)).toEqual({ pendientes: 2, resueltas: 2, total: 4 })
+  })
+})
+
+describe('órdenes: pestañas y buscador', () => {
+  const orden = (numero: string, estado: string, cliente: string | null, puesto: string | null = null): OrderItem => ({
+    id: numero, numero, estado, cliente, fecha_entrega: null, workstation_id: puesto,
+  })
+  const ordenes = [
+    orden('OP-1', 'completed', 'Logística y Montajes'),
+    orden('OP-2', 'active', 'Ferretería del Este', 'PERF-LAR'),
+    orden('OP-3', 'active', 'Almacenes Rodrigo'),
+    orden('OP-4', 'draft', null),
+    orden('OP-5', 'cancelled', 'Ferretería del Este'),
+    orden('OP-6', 'active', 'Metálicas del Sur'),
+  ]
+  const seg = (numero: string, extra: Partial<SeguimientoOrden> = {}): SeguimientoOrden => ({
+    numero, producto: null, cliente: null, puesto: null, piezas: 0, objetivo: 0,
+    entrega: null, horas_faltan: null, horas_quedan: null, estado: 'a_tiempo', ...extra,
+  })
+
+  it('cuenta las órdenes de cada pestaña', () => {
+    expect(contarOrdenes(ordenes)).toEqual({ active: 3, draft: 1, completed: 1, cancelled: 1, todas: 6 })
+  })
+
+  it('cada pestaña deja solo las suyas y "Todas" no quita ninguna', () => {
+    expect(filtrarOrdenes(ordenes, [], 'completed', '').map((o) => o.numero)).toEqual(['OP-1'])
+    expect(filtrarOrdenes(ordenes, [], 'draft', '').map((o) => o.numero)).toEqual(['OP-4'])
+    expect(filtrarOrdenes(ordenes, [], 'todas', '')).toHaveLength(6)
+  })
+
+  it('en curso salen primero las que el panel pone delante (las más justas de plazo)', () => {
+    const lista = filtrarOrdenes(ordenes, [seg('OP-6'), seg('OP-2')], 'active', '')
+    expect(lista.map((o) => o.numero)).toEqual(['OP-6', 'OP-2', 'OP-3']) // OP-3 sin seguimiento, al final
+  })
+
+  it('el buscador no distingue tildes ni mayúsculas y mira número, cliente, puesto y producto', () => {
+    expect(filtrarOrdenes(ordenes, [], 'todas', 'logistica').map((o) => o.numero)).toEqual(['OP-1'])
+    expect(filtrarOrdenes(ordenes, [], 'todas', 'op-5').map((o) => o.numero)).toEqual(['OP-5'])
+    expect(filtrarOrdenes(ordenes, [], 'todas', 'perf-lar').map((o) => o.numero)).toEqual(['OP-2'])
+    const conProducto = [seg('OP-3', { producto: 'Bastidor 1.100 × 3.000', puesto: 'PRE-1' })]
+    expect(filtrarOrdenes(ordenes, conProducto, 'todas', 'bastidor').map((o) => o.numero)).toEqual(['OP-3'])
+    expect(filtrarOrdenes(ordenes, conProducto, 'todas', 'pre-1').map((o) => o.numero)).toEqual(['OP-3'])
+  })
+
+  it('el buscador se combina con la pestaña', () => {
+    expect(filtrarOrdenes(ordenes, [], 'active', 'ferreteria').map((o) => o.numero)).toEqual(['OP-2'])
+    expect(filtrarOrdenes(ordenes, [], 'active', 'zzz')).toEqual([])
   })
 })

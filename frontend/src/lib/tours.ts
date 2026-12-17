@@ -244,7 +244,7 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
         id: 'sv-ordenes',
         anchor: '#ordenes',
         title: 'Gestión de órdenes',
-        content: 'Crea, lanza, completa o descarta órdenes desde aquí.',
+        content: 'Las órdenes por estado: En curso, Borradores, Completadas y Canceladas. Busca por número, cliente, producto o puesto; cada una enseña su avance y su plazo. Desde aquí se crean, lanzan, completan o cancelan.',
         siguiente: 'estadisticas',
       },
     ],

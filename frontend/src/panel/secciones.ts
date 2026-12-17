@@ -1,4 +1,4 @@
-import type { QualityRecordOut } from '../lib/api'
+import type { OrderItem, PanelTurno, QualityRecordOut } from '../lib/api'
 import { diaAnterior, fechaYHoraPlanta, turnoActual } from '../lib/tiempo'
 
 /* Lógica pura de las secciones Producción, Calidad y Paradas del panel. */
@@ -96,4 +96,55 @@ export function filtrarIncidencias<T extends { estado: string }>(
 export function contarIncidencias(lista: { estado: string }[]) {
   const pendientes = lista.filter((i) => esPendiente(i.estado)).length
   return { pendientes, resueltas: lista.length - pendientes, total: lista.length }
+}
+
+// ── Órdenes: pestañas por estado y buscador ──────────────────────────────────
+
+/** Lo que el panel de turno sabe de una orden en curso: producto, puesto, avance y plazo. */
+export type SeguimientoOrden = PanelTurno['ordenes'][number]
+
+export type FiltroOrdenes = 'active' | 'draft' | 'completed' | 'cancelled' | 'todas'
+
+/** Sin tildes ni mayúsculas, para que "logistica" encuentre "Logística". */
+export const normalizar = (t: string) =>
+  t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim()
+
+export function contarOrdenes(orders: { estado: string }[]): Record<FiltroOrdenes, number> {
+  const n = (e: string) => orders.filter((o) => o.estado === e).length
+  return {
+    active: n('active'),
+    draft: n('draft'),
+    completed: n('completed'),
+    cancelled: n('cancelled'),
+    todas: orders.length,
+  }
+}
+
+/** Las órdenes de una pestaña que encajan con lo escrito en el buscador (número, cliente,
+ *  producto o puesto). En "En curso" van delante las que van más justas de plazo, en el
+ *  mismo orden que ya calcula el panel de turno.
+ */
+export function filtrarOrdenes(
+  orders: OrderItem[],
+  seguimiento: SeguimientoOrden[],
+  filtro: FiltroOrdenes,
+  texto: string,
+): OrderItem[] {
+  const seg = new Map(seguimiento.map((s, i) => [s.numero, { ...s, rango: i }]))
+  const q = normalizar(texto)
+  let lista = orders.filter((o) => filtro === 'todas' || o.estado === filtro)
+  if (q) {
+    lista = lista.filter((o) => {
+      const s = seg.get(o.numero)
+      const paja = [o.numero, o.cliente, o.workstation_id, s?.producto, s?.puesto]
+        .filter(Boolean)
+        .join(' ')
+      return normalizar(paja).includes(q)
+    })
+  }
+  if (filtro === 'active') {
+    const rango = (o: OrderItem) => seg.get(o.numero)?.rango ?? Number.MAX_SAFE_INTEGER
+    lista = [...lista].sort((a, b) => rango(a) - rango(b))
+  }
+  return lista
 }

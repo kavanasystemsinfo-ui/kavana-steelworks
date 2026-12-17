@@ -1064,3 +1064,85 @@ describe('Paradas con hora de inicio, de fin y duración (T-194)', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('Órdenes: pestañas, buscador y filas con avance (T-194)', () => {
+  const orden = (id: string, numero: string, estado: string, cliente: string) => ({
+    id, numero, estado, cliente, fecha_entrega: '2026-12-24T00:00:00Z', workstation_id: null,
+  })
+  const ordenes = [
+    orden('a', 'OP-A', 'active', 'Ferretería del Este'),
+    orden('b', 'OP-B', 'active', 'Almacenes Rodrigo'),
+    orden('c', 'OP-C', 'completed', 'Logística y Montajes'),
+    orden('d', 'OP-D', 'draft', 'Metálicas del Sur'),
+  ]
+  // El panel de turno ya conoce el avance y el plazo de las órdenes en curso
+  const turnoConOrdenes = {
+    ...turnoBody,
+    ordenes: [
+      {
+        numero: 'OP-B', producto: 'Bastidor 1.100 × 3.000', cliente: 'Almacenes Rodrigo', puesto: 'PRE-1',
+        piezas: 305, objetivo: 580, entrega: '2026-12-24T00:00:00Z', horas_faltan: 6.7, horas_quedan: 9.2,
+        estado: 'en_riesgo',
+      },
+    ],
+  }
+
+  it('abre en "En curso", con el avance y el plazo, y deja las completadas en su pestaña', async () => {
+    const user = userEvent.setup()
+    stubConRutas({ '/api/v1/orders': ordenes }, { turno: turnoConOrdenes })
+    renderPage('/supervisor?vista=ordenes')
+
+    const gestion = (await screen.findByText('Gestión de órdenes')).closest('div')!.parentElement!
+    expect(await within(gestion).findByText('OP-A')).toBeInTheDocument()
+    expect(within(gestion).queryByText('OP-C')).not.toBeInTheDocument() // completada: otra pestaña
+    expect(within(gestion).queryByText('OP-D')).not.toBeInTheDocument()
+    // la que está en curso con seguimiento enseña producto, puesto, avance y estado
+    expect(within(gestion).getByText(/Bastidor 1\.100 × 3\.000 · PRE-1/)).toBeInTheDocument()
+    expect(within(gestion).getByRole('progressbar', { name: 'Avance de OP-B' })).toHaveAttribute('aria-valuenow', '53')
+    expect(within(gestion).getByText('En riesgo')).toBeInTheDocument()
+    // y va delante de la que no tiene seguimiento
+    const numeros = within(gestion).getAllByText(/^OP-[A-D]$/).map((e) => e.textContent)
+    expect(numeros).toEqual(['OP-B', 'OP-A'])
+
+    await user.click(within(gestion).getByRole('button', { name: 'Completadas (1)' }))
+    expect(within(gestion).getByText('OP-C')).toBeInTheDocument()
+    expect(within(gestion).queryByText('OP-A')).not.toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('el buscador encuentra por cliente sin importar tildes y dice cuando no hay nada', async () => {
+    const user = userEvent.setup()
+    stubConRutas({ '/api/v1/orders': ordenes }, { turno: turnoConOrdenes })
+    renderPage('/supervisor?vista=ordenes')
+
+    await screen.findByText('OP-A')
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar órdenes' }), 'ferreteria')
+    expect(screen.getByText('OP-A')).toBeInTheDocument()
+    expect(screen.queryByText('OP-B')).not.toBeInTheDocument()
+
+    await user.clear(screen.getByRole('searchbox', { name: 'Buscar órdenes' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar órdenes' }), 'zzzz')
+    expect(screen.getByText(/Ninguna orden encaja/)).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('cancelar una orden pide confirmación y, si no se confirma, no hace nada', async () => {
+    const user = userEvent.setup()
+    const peticiones: string[] = []
+    stubConRutas({ '/api/v1/orders': ordenes }, { turno: turnoConOrdenes })
+    const base = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<unknown>
+    vi.stubGlobal('fetch', vi.fn((u: string, i?: RequestInit) => {
+      if (i?.method && i.method !== 'GET') peticiones.push(`${i.method} ${u}`)
+      return base(u, i)
+    }))
+    const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage('/supervisor?vista=ordenes')
+
+    await screen.findByText('OP-A')
+    await user.click(screen.getAllByRole('button', { name: 'Cancelar' })[0])
+    expect(confirmar).toHaveBeenCalledWith(expect.stringContaining('¿Cancelar la orden'))
+    expect(peticiones).toEqual([])
+    confirmar.mockRestore()
+    vi.unstubAllGlobals()
+  })
+})
