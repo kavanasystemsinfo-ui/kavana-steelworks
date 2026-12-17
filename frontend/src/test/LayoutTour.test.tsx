@@ -1,7 +1,7 @@
 // Tour guiado en el Layout: se abre solo la primera vez que entra un visitante de la demo con cada rol
 // y se repite con el botón de la barra. También se comprueba que los recorridos están bien enlazados.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from '../components/layout/Layout'
 import * as api from '../lib/api'
@@ -40,6 +40,10 @@ describe('Tour guiado en el Layout', () => {
     comoRol('operator', true)
     const primera = montar('/operario')
     expect(await screen.findByRole('dialog', { name: 'Tres pasos y a producir' }, { timeout: 3000 })).toBeInTheDocument()
+    // El Tour engancha el teclado en un efecto que React ejecuta después de pintar: con la máquina
+    // cargada, Escape podía llegar antes y perderse (fallo intermitente en el CI). Se deja que
+    // terminen los efectos pendientes antes de pulsar.
+    await act(async () => {})
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(localStorage.getItem('steelworks-tour-visto-operator')).toBe('true')
@@ -81,6 +85,7 @@ describe('Tour guiado en el Layout', () => {
     window.history.replaceState({}, '', '/operario?ws=AR-1')
     fireEvent.click(screen.getByRole('button', { name: /Tour/ }))
     expect(await screen.findByRole('dialog', { name: 'La cola de órdenes' })).toBeInTheDocument()
+    await act(async () => {}) // mismo motivo que arriba: que el Tour ya escuche el teclado
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     window.history.replaceState({}, '', '/operario?ws=AR-1&order=abc')
