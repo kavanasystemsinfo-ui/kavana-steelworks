@@ -18,13 +18,14 @@ import {
   esPendiente,
   filtrarControles,
   filtrarIncidencias,
+  COLOR_TURNO,
   resumenCalidad,
   type FiltroControles,
   type FiltroIncidencias,
   type TurnoId,
 } from '../panel/secciones'
 import { turnoActual } from '../lib/tiempo'
-import { fmtNum } from '../panel/formato'
+import { fmtDuracion, fmtNum, fmtTramo, horaPlanta } from '../panel/formato'
 import type { Tono } from '../panel/tokens'
 import { useTurno } from '../panel/turno'
 import { useMostrarCostes } from '../panel/opciones'
@@ -242,13 +243,27 @@ export function SupervisorPage() {
                 <TurnosDelDia
                   fecha={informeFecha}
                   turno={informeTurno}
-                  onFecha={setInformeFecha}
-                  onTurno={setInformeTurno}
+                  onElegir={(f, t) => {
+                    setInformeFecha(f)
+                    setInformeTurno(t)
+                  }}
                 />
 
                 {/* Informe de turno exportable (adopción de Reports del legacy) */}
-                <div id="informe" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
-                  <h2 className="m-0 text-lg font-bold text-p-texto">Informe de turno</h2>
+                <div
+                  id="informe"
+                  style={{ borderLeft: `6px solid ${COLOR_TURNO[informeTurno]}` }}
+                  className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4"
+                >
+                  <h2 className="m-0 text-lg font-bold text-p-texto flex items-center gap-3">
+                    Informe de turno
+                    <span
+                      style={{ backgroundColor: COLOR_TURNO[informeTurno] }}
+                      className="inline-flex items-center justify-center w-7 h-7 rounded-full text-white text-sm font-extrabold"
+                    >
+                      {informeTurno}
+                    </span>
+                  </h2>
                   <InformeTurno
                     fecha={informeFecha}
                     turno={informeTurno}
@@ -390,11 +405,7 @@ export function SupervisorPage() {
                                   Resolución: {inc.resolucion_descripcion}
                                 </p>
                               )}
-                              {inc.tiempo_parada_min != null && (
-                                <p className="text-kavana-text-dim text-xs">
-                                  {inc.tiempo_parada_min} min parada{mostrarCostes ? ` · ${inc.coste ?? 0} €` : ''}
-                                </p>
-                              )}
+                              <TiempoIncidencia inc={inc} mostrarCostes={mostrarCostes} />
                             </div>
                             <div className="flex flex-col items-end gap-1">
                               <Pastilla tono={ESTADO_INCIDENCIA[inc.estado]?.tono ?? 'gris'}>
@@ -524,6 +535,45 @@ export function SupervisorPage() {
         )}
       </PanelLayout>
     </>
+  )
+}
+
+/** Cuánto estuvo parado el puesto por una incidencia, en grande, con su hora de inicio y de fin.
+ *  Empieza al reportarse y dura lo que declaró quien la cerró; abierta, cuenta hasta ahora.
+ */
+function TiempoIncidencia({
+  inc,
+  mostrarCostes,
+}: {
+  inc: IncidenciaItem
+  mostrarCostes: boolean
+}) {
+  const abierta = esPendiente(inc.estado)
+  if (!abierta && inc.tiempo_parada_min == null) return null
+  const minutos = abierta
+    ? Math.max(0, (Date.now() - new Date(inc.created_at).getTime()) / 60000)
+    : (inc.tiempo_parada_min as number)
+  const fin = abierta ? null : new Date(new Date(inc.created_at).getTime() + minutos * 60000).toISOString()
+  const t = fmtTramo(inc.created_at, fin)
+  return (
+    <p className="m-0 mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <span className={`text-[22px] font-extrabold tracking-tight ${abierta ? 'text-p-mal' : 'text-p-texto'}`}>
+        {fmtDuracion(minutos)}
+      </span>
+      <span className="text-sm text-p-texto2">
+        {abierta ? (
+          <>
+            parado desde las <strong className="text-p-texto">{horaPlanta(inc.created_at)}</strong>
+          </>
+        ) : (
+          <>
+            de parada · <strong className="text-p-texto">{t.rango}</strong>
+          </>
+        )}{' '}
+        · {t.dia}
+        {mostrarCostes && !abierta ? ` · ${inc.coste ?? 0} €` : ''}
+      </span>
+    </p>
   )
 }
 

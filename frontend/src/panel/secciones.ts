@@ -1,5 +1,5 @@
 import type { QualityRecordOut } from '../lib/api'
-import { fechaYHoraPlanta, turnoActual } from '../lib/tiempo'
+import { diaAnterior, fechaYHoraPlanta, turnoActual } from '../lib/tiempo'
 
 /* Lógica pura de las secciones Producción, Calidad y Paradas del panel. */
 
@@ -13,18 +13,36 @@ export const TURNOS: { id: TurnoId; nombre: string; horas: string }[] = [
   { id: 'C', nombre: 'Turno C', horas: '22:00–06:00' },
 ]
 
-/** Dónde está un turno respecto a ahora: sin empezar, en curso o ya cerrado. */
-export function momentoTurno(
-  fecha: string,
-  turno: TurnoId,
-  ahora = new Date(),
-): 'futuro' | 'en_curso' | 'pasado' {
-  const actual = turnoActual(ahora)
-  if (fecha > actual.fecha) return 'futuro'
-  if (fecha < actual.fecha) return 'pasado'
-  const orden = (t: TurnoId) => TURNOS.findIndex((x) => x.id === t)
-  if (orden(turno) > orden(actual.turno)) return 'futuro'
-  return turno === actual.turno ? 'en_curso' : 'pasado'
+/** Color propio de cada turno: se reconoce de un vistazo sin que signifique bien ni mal. */
+export const COLOR_TURNO: Record<TurnoId, string> = {
+  A: '#2456C9',
+  B: '#6D3FC0',
+  C: '#0E7C86',
+}
+
+export interface TurnoReciente {
+  fecha: string
+  turno: TurnoId
+  actual: boolean
+}
+
+/** El turno en curso y los dos anteriores, del más reciente al más antiguo.
+ *  Lo que el supervisor mira casi siempre: el turno de ahora y lo que ya produjeron los últimos.
+ */
+export function turnosRecientes(ahora = new Date()): TurnoReciente[] {
+  const { fecha, turno } = turnoActual(ahora)
+  const lista: TurnoReciente[] = [{ fecha, turno, actual: true }]
+  let dia = fecha
+  let i = TURNOS.findIndex((t) => t.id === turno)
+  for (let n = 0; n < 2; n++) {
+    i -= 1
+    if (i < 0) {
+      i = TURNOS.length - 1
+      dia = diaAnterior(dia)
+    }
+    lista.push({ fecha: dia, turno: TURNOS[i].id, actual: false })
+  }
+  return lista
 }
 
 // ── Calidad: resumen de los autocontroles de hoy ─────────────────────────────

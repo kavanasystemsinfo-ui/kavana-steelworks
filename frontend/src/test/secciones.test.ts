@@ -5,7 +5,7 @@ import {
   esConforme,
   filtrarControles,
   filtrarIncidencias,
-  momentoTurno,
+  turnosRecientes,
   resumenCalidad,
 } from '../panel/secciones'
 
@@ -25,20 +25,37 @@ function control(estado: string, iso: string): QualityRecordOut {
   }
 }
 
-describe('momentoTurno', () => {
-  it('el turno de ahora está en curso, los anteriores cerrados y los siguientes sin empezar', () => {
-    expect(momentoTurno('2026-12-17', 'A', AHORA)).toBe('en_curso')
-    expect(momentoTurno('2026-12-17', 'B', AHORA)).toBe('futuro')
-    expect(momentoTurno('2026-12-17', 'C', AHORA)).toBe('futuro')
-    expect(momentoTurno('2026-12-16', 'C', AHORA)).toBe('pasado')
-    expect(momentoTurno('2026-12-18', 'A', AHORA)).toBe('futuro')
+describe('turnosRecientes', () => {
+  it('el primero es el turno de ahora y los otros dos, los dos anteriores', () => {
+    // 09:50 del 17 dic = turno A: delante van el C de ayer y el B de ayer
+    expect(turnosRecientes(AHORA)).toEqual([
+      { fecha: '2026-12-17', turno: 'A', actual: true },
+      { fecha: '2026-12-16', turno: 'C', actual: false },
+      { fecha: '2026-12-16', turno: 'B', actual: false },
+    ])
   })
 
-  it('de madrugada sigue siendo el turno C del día anterior', () => {
+  it('por la tarde (turno B) los anteriores son el A de hoy y el C de ayer', () => {
+    const tarde = new Date('2026-12-17T15:00:00Z') // 16:00 en Madrid
+    expect(turnosRecientes(tarde).map((t) => `${t.fecha} ${t.turno}`)).toEqual([
+      '2026-12-17 B',
+      '2026-12-17 A',
+      '2026-12-16 C',
+    ])
+  })
+
+  it('de madrugada el turno C en curso es el de la víspera y los anteriores no pasan por turnos futuros', () => {
     const madrugada = new Date('2026-12-17T03:00:00Z') // 04:00 en Madrid
-    expect(momentoTurno('2026-12-16', 'C', madrugada)).toBe('en_curso')
-    expect(momentoTurno('2026-12-16', 'B', madrugada)).toBe('pasado')
-    expect(momentoTurno('2026-12-17', 'A', madrugada)).toBe('futuro')
+    expect(turnosRecientes(madrugada).map((t) => `${t.fecha} ${t.turno}`)).toEqual([
+      '2026-12-16 C',
+      '2026-12-16 B',
+      '2026-12-16 A',
+    ])
+  })
+
+  it('cruza el cambio de mes', () => {
+    const ene = new Date('2027-01-01T08:00:00Z') // 09:00 del 1 de enero, turno A
+    expect(turnosRecientes(ene).map((t) => t.fecha)).toEqual(['2027-01-01', '2026-12-31', '2026-12-31'])
   })
 })
 

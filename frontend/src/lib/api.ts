@@ -687,6 +687,20 @@ export interface PanelTurno {
 /** Vista Planta del panel de mando (GET /supervisor/planta). */
 export type PeriodoPlanta = 'hoy' | 'semana' | '8semanas'
 
+/** Una parada de planta con su hora de inicio y de fin (GET /supervisor/paradas). */
+export interface ParadaDetalle {
+  origen: 'parada' | 'incidencia'
+  puesto: string
+  motivo: string
+  descripcion: string
+  inicio: string
+  /** null mientras sigue parada. */
+  fin: string | null
+  /** Duración real en minutos (si sigue abierta, hasta ahora). */
+  minutos: number
+  abierta: boolean
+}
+
 export interface FactoresEficiencia {
   oee: number
   disponibilidad: number
@@ -963,6 +977,10 @@ export const api = {
 
   getTurno(): Promise<PanelTurno> {
     return request('/supervisor/turno')
+  },
+
+  getParadas(periodo: PeriodoPlanta): Promise<{ periodo: PeriodoPlanta; total: number; paradas: ParadaDetalle[] }> {
+    return request(`/supervisor/paradas?periodo=${periodo}`)
   },
 
   getPlanta(periodo: PeriodoPlanta): Promise<PanelPlanta> {

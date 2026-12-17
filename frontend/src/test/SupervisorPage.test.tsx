@@ -5,6 +5,7 @@ import { crearTours } from '../lib/tours'
 import { MemoryRouter } from 'react-router-dom'
 import { SupervisorPage } from '../pages/SupervisorPage'
 import { reiniciarOpciones } from '../panel/opciones'
+import { turnosRecientes } from '../panel/secciones'
 
 // La opción de costes se lee una vez por carga: cada prueba empieza de cero
 beforeEach(() => reiniciarOpciones())
@@ -879,33 +880,39 @@ describe('Producción, Calidad y Paradas completas (T-194, fase 2)', () => {
     measurements: [],
   })
 
-  it('Producción pone los tres turnos del día uno al lado del otro', async () => {
+  it('Producción abre con el turno actual y los dos anteriores, nunca turnos que no han ocurrido', async () => {
     stubApi()
     renderPage('/supervisor?vista=produccion')
 
-    const region = await screen.findByRole('region', { name: 'Turnos del día' })
-    for (const nombre of ['Turno A, 06:00–14:00', 'Turno B, 14:00–22:00', 'Turno C, 22:00–06:00']) {
-      expect(await within(region).findByRole('button', { name: nombre })).toBeInTheDocument()
-    }
+    const region = await screen.findByRole('region', { name: 'Turnos recientes' })
+    const tarjetas = await within(region).findAllByRole('button', { name: /^Turno [ABC],/ })
+    expect(tarjetas).toHaveLength(3)
+
+    // la primera es el turno de ahora y las otras dos son anteriores a él
+    const esperado = turnosRecientes()
+    expect(tarjetas.map((t) => t.getAttribute('data-turno'))).toEqual(esperado.map((t) => t.turno))
+    expect(within(tarjetas[0]).getByText('En curso')).toBeInTheDocument()
+    expect(within(region).getAllByText('En curso')).toHaveLength(1)
     // el stub devuelve el mismo informe a los tres: 42 piezas y 1 control no conforme en cada uno
     expect(await within(region).findAllByText('42')).toHaveLength(3)
     expect(within(region).getAllByText('No conformes')).toHaveLength(3)
     vi.unstubAllGlobals()
   })
 
-  it('pulsar un turno lo abre en el informe de abajo', async () => {
+  it('pulsar un turno anterior lo abre en el informe de abajo, con su día', async () => {
     stubApi()
     const user = userEvent.setup()
     renderPage('/supervisor?vista=produccion')
 
-    const region = await screen.findByRole('region', { name: 'Turnos del día' })
-    await user.click(await within(region).findByRole('button', { name: 'Turno C, 22:00–06:00' }))
+    const region = await screen.findByRole('region', { name: 'Turnos recientes' })
+    const [, anterior] = turnosRecientes()
+    await user.click(await within(region).findByRole('button', { name: new RegExp(`^Turno ${anterior.turno},`) }))
 
-    expect(screen.getByLabelText('Turno')).toHaveValue('C')
-    expect(within(region).getByRole('button', { name: 'Turno C, 22:00–06:00' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    expect(screen.getByLabelText('Turno')).toHaveValue(anterior.turno)
+    expect(screen.getByLabelText('Fecha')).toHaveValue(anterior.fecha)
+    expect(
+      within(region).getByRole('button', { name: new RegExp(`^Turno ${anterior.turno},`) }),
+    ).toHaveAttribute('aria-pressed', 'true')
     vi.unstubAllGlobals()
   })
 
@@ -979,6 +986,81 @@ describe('Producción, Calidad y Paradas completas (T-194, fase 2)', () => {
     renderPage('/supervisor?vista=paradas')
 
     expect(await screen.findByText(/No hay incidencias pendientes/)).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('Paradas con hora de inicio, de fin y duración (T-194)', () => {
+  const parada = (extra: object) => ({
+    origen: 'parada',
+    puesto: 'PERF-LAR',
+    motivo: 'avería',
+    descripcion: '',
+    inicio: '2026-12-17T08:12:00Z',
+    fin: '2026-12-17T09:05:00Z',
+    minutos: 53,
+    abierta: false,
+    ...extra,
+  })
+
+  it('cada parada dice cuánto duró y de qué hora a qué hora', async () => {
+    stubConRutas({
+      '/supervisor/paradas': {
+        periodo: 'semana',
+        total: 2,
+        paradas: [
+          parada({ puesto: 'PIN-1', motivo: 'limpieza', inicio: '2026-12-17T09:30:00Z', fin: null, minutos: 20, abierta: true }),
+          parada({}),
+        ],
+      },
+    })
+    renderPage('/supervisor?vista=paradas')
+
+    const region = await screen.findByRole('region', { name: 'Paradas una a una' })
+    // cerrada: duración en horas y minutos, y hora de inicio - hora de fin (horario de planta)
+    expect(await within(region).findByText('53 min')).toBeInTheDocument()
+    expect(within(region).getByText('09:12 – 10:05')).toBeInTheDocument()
+    // abierta: dice que sigue parada y no inventa la hora de fin
+    expect(within(region).getByText('10:30 – en curso')).toBeInTheDocument()
+    expect(within(region).getByText('lleva parado')).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('una duración de más de una hora se lee en horas y minutos', async () => {
+    stubConRutas({
+      '/supervisor/paradas': {
+        periodo: 'semana',
+        total: 1,
+        paradas: [parada({ minutos: 135, inicio: '2026-12-17T07:00:00Z', fin: '2026-12-17T09:15:00Z' })],
+      },
+    })
+    renderPage('/supervisor?vista=paradas')
+
+    expect(await screen.findByText('2 h 15 min')).toBeInTheDocument()
+    expect(screen.getByText('08:00 – 10:15')).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('la incidencia resuelta enseña su duración en grande y su tramo', async () => {
+    const user = userEvent.setup()
+    stubConRutas({
+      '/api/v1/incidencias': {
+        success: true,
+        incidencias: [
+          {
+            ...incidenciaDemo,
+            estado: 'resuelta',
+            tiempo_parada_min: 90,
+            created_at: '2026-12-17T07:00:00Z',
+          },
+        ],
+      },
+    })
+    renderPage('/supervisor?vista=paradas')
+
+    await user.click(await screen.findByRole('button', { name: 'Resueltas (1)' }))
+    expect(screen.getByText('1 h 30 min')).toBeInTheDocument()
+    expect(screen.getByText(/08:00 – 09:30/)).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 })

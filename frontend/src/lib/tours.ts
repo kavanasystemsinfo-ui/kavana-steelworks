@@ -170,9 +170,9 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
     produccion: [
       {
         id: 'sv-turnos',
-        anchor: '[aria-label="Turnos del día"]',
-        title: 'Los tres turnos del día',
-        content: 'Lo que hizo cada turno: piezas, material, chatarra, paradas y controles. Cambia de día arriba a la derecha y pulsa un turno para abrir su informe.',
+        anchor: '[aria-label="Turnos recientes"]',
+        title: 'El turno actual y los dos anteriores',
+        content: 'Lo que hizo cada turno: piezas, material, chatarra, paradas y controles. Pulsa uno para abrir su informe; para otro día, cambia la fecha del informe.',
         action: vista('produccion'),
       },
       {
@@ -214,6 +214,13 @@ export function crearTours({ ir }: Acciones): Record<string, TourStep[]> {
         anchor: '[aria-label="¿Por qué paramos?"]',
         title: 'Por qué se para la planta',
         content: 'El tiempo parado en el periodo, repartido por causa.',
+        action: vista('paradas'),
+      },
+      {
+        id: 'sv-lista-paradas',
+        anchor: '[aria-label="Paradas una a una"]',
+        title: 'Cada parada, con su hora',
+        content: 'Cada parada con lo que duró en grande y de qué hora a qué hora. La más reciente va primero y la que sigue parada sale en rojo.',
         action: vista('paradas'),
       },
       {

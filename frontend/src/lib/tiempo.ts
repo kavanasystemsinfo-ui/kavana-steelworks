@@ -28,6 +28,13 @@ export function fechaYHoraPlanta(instante: Date): { fecha: string; hora: number 
   return { fecha: `${partes.year}-${partes.month}-${partes.day}`, hora: Number(partes.hour) }
 }
 
+/** El día anterior a una fecha YYYY-MM-DD. */
+export function diaAnterior(fecha: string): string {
+  const d = new Date(`${fecha}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - 1)
+  return d.toISOString().slice(0, 10)
+}
+
 /** Fecha (YYYY-MM-DD) y turno A/B/C en curso en horario de planta.
  *  A 06-14, B 14-22, C 22-06; de 00 a 06 el turno C es el de la víspera.
  */

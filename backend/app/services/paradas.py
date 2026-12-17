@@ -10,7 +10,7 @@ informe de turno las sumen igual.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -189,3 +189,66 @@ def paradas_en(db: Session, tenant_id, desde: datetime, hasta: datetime) -> list
                 }
             )
     return resultado
+
+
+def listado_paradas(
+    db: Session, tenant_id, desde: datetime, hasta: datetime, limite: int = 200
+) -> list[dict]:
+    """Cada parada de la ventana con su hora de inicio, de fin y su duración real.
+
+    A diferencia de `paradas_en` (que recorta a la ventana para sumar), aquí
+    cada parada sale entera: es lo que lee el supervisor. Una parada o
+    incidencia abierta no tiene fin y dura hasta `hasta`. La incidencia empieza
+    al crearse y dura el tiempo que declaró quien la cerró. La más reciente
+    primero.
+    """
+    resultado = []
+    for inc in db.scalars(
+        select(Incidencia).where(Incidencia.tenant_id == tenant_id, Incidencia.created_at < hasta)
+    ):
+        inicio = _utc(inc.created_at)
+        abierta = inc.estado in ESTADOS_INCIDENCIA_ABIERTA
+        if abierta:
+            minutos = (hasta - inicio).total_seconds() / 60
+            fin = None
+        elif inicio >= desde:
+            minutos = float(inc.tiempo_parada_min or 0)
+            fin = inicio + timedelta(minutes=minutos)
+        else:
+            continue
+        if minutos > 0:
+            resultado.append(
+                {
+                    "origen": "incidencia",
+                    "puesto": inc.puesto,
+                    "motivo": TIPOS_INCIDENCIA.get(inc.tipo, "incidencia"),
+                    "descripcion": inc.descripcion,
+                    "inicio": inicio,
+                    "fin": fin,
+                    "minutos": minutos,
+                    "abierta": abierta,
+                }
+            )
+    for p in db.scalars(
+        select(Parada).where(Parada.tenant_id == tenant_id, Parada.inicio < hasta)
+    ):
+        inicio = _utc(p.inicio)
+        fin = _utc(p.fin) if p.fin else None
+        if fin is not None and fin <= desde:
+            continue
+        minutos = ((fin or hasta) - inicio).total_seconds() / 60
+        if minutos > 0:
+            resultado.append(
+                {
+                    "origen": "parada",
+                    "puesto": p.puesto,
+                    "motivo": MOTIVOS_PARADA[p.motivo],
+                    "descripcion": p.nota or "",
+                    "inicio": inicio,
+                    "fin": fin,
+                    "minutos": minutos,
+                    "abierta": fin is None,
+                }
+            )
+    resultado.sort(key=lambda x: x["inicio"], reverse=True)
+    return resultado[:limite]

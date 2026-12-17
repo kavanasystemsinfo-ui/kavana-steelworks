@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { PanelPlanta, PanelTurno, PeriodoPlanta } from '../lib/api'
-import { fmtDuracion, fmtEntrega, fmtHorasTrabajo, fmtNum, plural } from '../panel/formato'
+import { fmtDuracion, fmtEntrega, fmtHorasTrabajo, fmtNum, horaPlanta, plural } from '../panel/formato'
+import { ListaParadas } from './ListaParadas'
 import { NOMBRE, PERIODOS, usePlanta } from '../panel/planta'
 import { CLASES_TONO } from '../panel/tokens'
 import { ESTADO_ORDEN, explicaOrdenes } from '../panel/turno'
@@ -148,7 +149,14 @@ export function VistaParadas({
                   <span className="font-bold">{p.code}</span>
                   <span className="flex-1 min-w-0">{p.motivo ?? p.name}</span>
                   {p.minutos !== null && (
-                    <span className="font-bold text-p-mal">{fmtDuracion(p.minutos)}</span>
+                    <span className="flex flex-col items-end leading-tight">
+                      <span className="text-[22px] font-extrabold text-p-mal">
+                        {fmtDuracion(p.minutos)}
+                      </span>
+                      <span className="text-xs text-p-etiqueta">
+                        desde las {horaPlanta(new Date(Date.now() - p.minutos * 60_000))}
+                      </span>
+                    </span>
                   )}
                   <button
                     type="button"
@@ -175,6 +183,7 @@ export function VistaParadas({
           {error ? `No se pudieron cargar las paradas: ${error}` : 'Cargando…'}
         </p>
       )}
+      <ListaParadas periodo={periodo} />
     </>
   )
 }
