@@ -4,8 +4,8 @@ import { api, getJwtPayload, ApiError } from '../lib/api'
 import { HOME_BY_ROLE, type Role } from '../lib/roles'
 
 const DEMO_ROLES = [
-  { key: 'operator', label: 'Operario', description: 'Registra producción', icono: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20c0-4 4-6 8-6s8 2 8 6' },
   { key: 'supervisor', label: 'Supervisor', description: 'Planta, OEE y paradas', icono: 'M5 20v-7M12 20V5M19 20v-10' },
+  { key: 'operator', label: 'Operario', description: 'Registra producción', icono: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20c0-4 4-6 8-6s8 2 8 6' },
   { key: 'materials', label: 'Materias Primas', description: 'Bobinas y stock', icono: 'M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12 4 7.5' },
   { key: 'admin', label: 'Admin', description: 'Puestos y catálogos', icono: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM8 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z' },
 ] as const
