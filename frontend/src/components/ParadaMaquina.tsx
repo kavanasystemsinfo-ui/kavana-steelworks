@@ -189,7 +189,7 @@ export function PantallaParada({
             value={nota}
             onChange={(e) => setNota(e.target.value)}
             placeholder="Ej.: se ha roto la cuchilla de corte"
-            className="min-h-[52px] rounded-xl px-4 text-lg text-p-texto bg-white"
+            className="min-h-[52px] rounded-xl px-4 text-lg text-[#14181f] bg-white"
           />
         </label>
       </section>
