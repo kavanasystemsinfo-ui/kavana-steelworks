@@ -1,9 +1,7 @@
 import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import App from '../App'
-import { api } from '../lib/api'
 
 function makeToken(role: string): string {
   const payload = { sub: 'u1', tenant_id: 't1', role, exp: 9999999999 }
@@ -83,25 +81,11 @@ describe('Guard de rutas por rol (Fase 6)', () => {
     expect(screen.queryByText(/gestión de empresa/i)).not.toBeInTheDocument()
   })
 
-  it('login redirige al panel según rol y guarda el token', async () => {
-    const user = userEvent.setup()
-    vi.spyOn(api, 'login').mockResolvedValue({
-      access_token: makeToken('supervisor'),
-      token_type: 'bearer',
-    })
+  it('solo ofrece la demo: no hay formulario de usuario y contraseña', () => {
     renderApp('/login')
-    await user.type(screen.getByLabelText(/Usuario/i), 'supervisor@demo.local')
-    await user.type(screen.getByLabelText(/Contraseña/i), 'kavana')
-    await user.click(screen.getByRole('button', { name: /Entrar/i }))
-    expect(await screen.findByRole('navigation', { name: 'Vistas del panel' })).toBeInTheDocument()
-    expect(sessionStorage.getItem('kavana_token')).toBeTruthy()
-  })
-
-  it('el formulario de cuenta está a la vista y deja claro que es un proyecto demo', () => {
-    renderApp('/login')
-    expect(screen.getByLabelText(/Usuario/i)).toBeVisible()
-    expect(screen.getByLabelText(/Contraseña/i)).toBeVisible()
-    expect(screen.getByRole('button', { name: /Entrar/i })).toBeVisible()
+    expect(screen.queryByLabelText(/Usuario/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Contraseña/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Entrar/i })).not.toBeInTheDocument()
     expect(screen.getByText('Proyecto demo')).toBeInTheDocument()
   })
 

@@ -31,8 +31,6 @@ type DemoRoleKey = typeof DEMO_ROLES[number]['key']
  * En pantallas anchas lleva a la izquierda una columna que explica qué es el producto.
  */
 export function LoginPage() {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [demoLoggingIn, setDemoLoggingIn] = useState<string | null>(null)
   const navigate = useNavigate()
@@ -81,18 +79,6 @@ export function LoginPage() {
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    try {
-      const data = await api.login(email, password)
-      sessionStorage.setItem('kavana_token', data.access_token)
-      goHomeByRole()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error de conexión')
-    }
-  }
-
   return (
     <div className="min-h-screen bg-kavana-dark flex items-center justify-center p-4">
       <div className="w-full max-w-sm lg:max-w-4xl grid lg:grid-cols-[1fr_1.05fr] bg-kavana-surface border border-kavana-border rounded-sm overflow-hidden">
@@ -126,57 +112,19 @@ export function LoginPage() {
 
         {/* Columna de acceso */}
         <div className="p-6 lg:p-8 space-y-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-medium text-kavana-text">Acceder</h2>
-            <span className="label-industrial text-[11px] px-2 py-1 border border-kavana-orange/60 text-kavana-orange rounded-sm">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-medium text-kavana-text">Probar la demo, sin registro</h2>
+            <span className="label-industrial text-[11px] px-2 py-1 border border-kavana-orange/60 text-kavana-orange rounded-sm shrink-0">
               Proyecto demo
             </span>
           </div>
+          <p className="text-sm text-kavana-text-dim">Elige un rol para entrar a la planta simulada.</p>
 
           {error && (
             <p role="alert" className="text-kavana-danger text-sm border border-kavana-danger/40 rounded-sm p-2">
               {error}
             </p>
           )}
-
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <label className="block">
-              <span className="label-industrial text-xs text-kavana-text-dim">Usuario</span>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full bg-kavana-dark border border-kavana-border rounded-sm px-3 py-2 min-h-[44px] text-kavana-text focus:border-kavana-orange outline-none"
-                required
-                autoComplete="username"
-                placeholder="usuario@empresa.com"
-              />
-            </label>
-            <label className="block">
-              <span className="label-industrial text-xs text-kavana-text-dim">Contraseña</span>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 w-full bg-kavana-dark border border-kavana-border rounded-sm px-3 py-2 min-h-[44px] text-kavana-text focus:border-kavana-orange outline-none"
-                required
-                autoComplete="current-password"
-                placeholder="••••••••"
-              />
-            </label>
-            <button
-              type="submit"
-              className="w-full min-h-[48px] bg-kavana-orange text-black font-bold uppercase tracking-widest rounded-sm hover:opacity-90 transition-opacity"
-            >
-              Entrar
-            </button>
-          </form>
-
-          <div className="flex items-center gap-3 text-xs text-kavana-text-dim">
-            <div className="flex-1 border-t border-kavana-border" />
-            <span>Probar la demo, sin registro</span>
-            <div className="flex-1 border-t border-kavana-border" />
-          </div>
 
           <div className="grid grid-cols-2 gap-2" role="group" aria-label="Roles de demo">
             {DEMO_ROLES.map(({ key, label, description, icono }) => (
@@ -185,7 +133,7 @@ export function LoginPage() {
                 type="button"
                 disabled={demoLoggingIn === key}
                 onClick={() => handleDemoLogin(key)}
-                className="text-left rounded-sm p-3 border transition-all active:scale-[0.99] bg-kavana-dark/50 border-kavana-border hover:bg-kavana-dark hover:border-kavana-orange text-kavana-text disabled:opacity-50 disabled:cursor-not-allowed"
+                className="text-left rounded-sm p-4 border transition-all active:scale-[0.99] bg-kavana-dark/50 border-kavana-border hover:bg-kavana-dark hover:border-kavana-orange text-kavana-text disabled:opacity-50 disabled:cursor-not-allowed"
                 aria-busy={demoLoggingIn === key}
               >
                 <span className="flex items-center gap-2 font-medium text-sm">
