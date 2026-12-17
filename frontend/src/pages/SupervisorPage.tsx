@@ -5,14 +5,33 @@ import { EntregasDeLaPlanta, VistaParadas } from '../components/BloquesPlanta'
 import { FichaPuesto } from '../components/FichaPuesto'
 import { FichaTrazabilidadVista } from '../components/FichaTrazabilidadVista'
 import { InformeTurno } from '../components/InformeTurno'
+import { TurnosDelDia } from '../components/TurnosDelDia'
 import { ModoTv } from '../components/ModoTv'
 import { VistaCostes } from '../components/VistaCostes'
 import { VistaMaterial } from '../components/VistaMaterial'
 import { VistaPlanta } from '../components/VistaPlanta'
 import { VistaTurno, type DestinoTurno } from '../components/VistaTurno'
 import { PanelLayout } from '../panel/PanelLayout'
-import { Selector } from '../panel/ui'
-import { useTurno } from '../panel/turno'
+import { BarraProgreso, KpiCard, Pastilla, Selector } from '../panel/ui'
+import {
+  contarIncidencias,
+  contarOrdenes,
+  filtrarOrdenes,
+  type FiltroOrdenes,
+  type SeguimientoOrden,
+  esPendiente,
+  filtrarControles,
+  filtrarIncidencias,
+  COLOR_TURNO,
+  resumenCalidad,
+  type FiltroControles,
+  type FiltroIncidencias,
+  type TurnoId,
+} from '../panel/secciones'
+import { turnoActual } from '../lib/tiempo'
+import { fmtDuracion, fmtEntrega, fmtNum, fmtTramo, horaPlanta } from '../panel/formato'
+import type { Tono } from '../panel/tokens'
+import { ESTADO_ORDEN, useTurno } from '../panel/turno'
 import { useMostrarCostes } from '../panel/opciones'
 import { vistaDeUrl, type Vista } from '../panel/vistas'
 import type {
@@ -85,6 +104,11 @@ export function SupervisorPage() {
   const [incError, setIncError] = useState('')
   const [incMsg, setIncMsg] = useState('')
   const [resolviendoId, setResolviendoId] = useState<string | null>(null)
+  const [filtroInc, setFiltroInc] = useState<FiltroIncidencias>('pendientes')
+  const [incVisibles, setIncVisibles] = useState(10)
+  // Fecha y turno del informe: los comparte con "Turnos del día" de la sección Producción
+  const [informeFecha, setInformeFecha] = useState(() => turnoActual().fecha)
+  const [informeTurno, setInformeTurno] = useState<TurnoId>(() => turnoActual().turno)
   const [resForm, setResForm] = useState({
     estado: 'resuelta',
     resolucion_tipo: '',
@@ -92,6 +116,9 @@ export function SupervisorPage() {
     tiempo_parada_min: '',
     coste: '',
   })
+
+  const cuentaInc = contarIncidencias(incidencias)
+  const incFiltradas = filtrarIncidencias(incidencias, filtroInc)
 
   const cargarIncidencias = () => {
     api.listIncidencias?.().then((data) => {
@@ -217,10 +244,36 @@ export function SupervisorPage() {
               <div className="flex flex-col gap-6">
                 <Cabecera titulo="Producción" texto="Lo que se ha hecho en cada turno." />
 
+                <TurnosDelDia
+                  fecha={informeFecha}
+                  turno={informeTurno}
+                  onElegir={(f, t) => {
+                    setInformeFecha(f)
+                    setInformeTurno(t)
+                  }}
+                />
+
                 {/* Informe de turno exportable (adopción de Reports del legacy) */}
-                <div id="informe" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
-                  <h2 className="m-0 text-lg font-bold text-p-texto">Informe de turno</h2>
-                  <InformeTurno />
+                <div
+                  id="informe"
+                  style={{ borderLeft: `6px solid ${COLOR_TURNO[informeTurno]}` }}
+                  className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4"
+                >
+                  <h2 className="m-0 text-lg font-bold text-p-texto flex items-center gap-3">
+                    Informe de turno
+                    <span
+                      style={{ backgroundColor: COLOR_TURNO[informeTurno] }}
+                      className="inline-flex items-center justify-center w-7 h-7 rounded-full text-white text-sm font-extrabold"
+                    >
+                      {informeTurno}
+                    </span>
+                  </h2>
+                  <InformeTurno
+                    fecha={informeFecha}
+                    turno={informeTurno}
+                    onFecha={setInformeFecha}
+                    onTurno={(t) => setInformeTurno(t as TurnoId)}
+                  />
                 </div>
               </div>
             )}
@@ -294,9 +347,23 @@ export function SupervisorPage() {
                       Incidencias de planta
                     </h2>
                     <span className="text-[10px] text-kavana-text-dim">
-                      {incidencias.length} reportadas
+                      {cuentaInc.pendientes} pendientes · {cuentaInc.total} reportadas
                     </span>
                   </div>
+
+                  <Selector
+                    opciones={[
+                      { valor: 'pendientes', texto: `Pendientes (${cuentaInc.pendientes})` },
+                      { valor: 'resueltas', texto: `Resueltas (${cuentaInc.resueltas})` },
+                      { valor: 'todas', texto: `Todas (${cuentaInc.total})` },
+                    ]}
+                    valor={filtroInc}
+                    onCambio={(f) => {
+                      setFiltroInc(f)
+                      setIncVisibles(10)
+                    }}
+                    etiqueta="Incidencias"
+                  />
 
                   {incMsg && (
                     <p className="text-kavana-ok text-sm border border-kavana-ok/40 rounded-sm p-2">
@@ -310,10 +377,17 @@ export function SupervisorPage() {
                       Sin incidencias reportadas.
                     </p>
                   )}
+                  {incidencias.length > 0 && incFiltradas.length === 0 && (
+                    <p className="text-kavana-text-dim text-sm">
+                      {filtroInc === 'pendientes'
+                        ? `No hay incidencias pendientes. Las ${cuentaInc.resueltas} resueltas están en «Resueltas».`
+                        : 'No hay incidencias en esta lista.'}
+                    </p>
+                  )}
 
-                  {incidencias.length > 0 && (
+                  {incFiltradas.length > 0 && (
                     <ul className="space-y-3">
-                      {incidencias.map((inc) => (
+                      {incFiltradas.slice(0, incVisibles).map((inc) => (
                         <li key={inc.id} className="border-t border-kavana-border pt-2 text-sm">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
@@ -335,15 +409,13 @@ export function SupervisorPage() {
                                   Resolución: {inc.resolucion_descripcion}
                                 </p>
                               )}
-                              {inc.tiempo_parada_min != null && (
-                                <p className="text-kavana-text-dim text-xs">
-                                  {inc.tiempo_parada_min} min parada{mostrarCostes ? ` · ${inc.coste ?? 0} €` : ''}
-                                </p>
-                              )}
+                              <TiempoIncidencia inc={inc} mostrarCostes={mostrarCostes} />
                             </div>
                             <div className="flex flex-col items-end gap-1">
-                              <span className="mono-data text-xs uppercase">{inc.estado}</span>
-                              {inc.estado !== 'cerrada' && (
+                              <Pastilla tono={ESTADO_INCIDENCIA[inc.estado]?.tono ?? 'gris'}>
+                                {ESTADO_INCIDENCIA[inc.estado]?.texto ?? inc.estado}
+                              </Pastilla>
+                              {esPendiente(inc.estado) && (
                                 <button
                                   type="button"
                                   onClick={() => setResolviendoId(inc.id)}
@@ -426,6 +498,15 @@ export function SupervisorPage() {
                       ))}
                     </ul>
                   )}
+                  {incFiltradas.length > incVisibles && (
+                    <button
+                      type="button"
+                      onClick={() => setIncVisibles((n) => n + 20)}
+                      className="min-h-[40px] w-full border border-p-borde rounded-[8px] bg-transparent text-sm font-semibold text-p-texto2 hover:text-p-texto cursor-pointer"
+                    >
+                      Ver más ({incFiltradas.length - incVisibles} restantes)
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -436,7 +517,7 @@ export function SupervisorPage() {
 
                 <EntregasDeLaPlanta />
                 <div id="ordenes">
-                  <OrdersManager onCambio={cargarOrders} />
+                  <OrdersManager onCambio={cargarOrders} seguimiento={turno.datos?.ordenes ?? []} />
                 </div>
               </div>
             )}
@@ -460,6 +541,74 @@ export function SupervisorPage() {
     </>
   )
 }
+
+/** Cuánto estuvo parado el puesto por una incidencia, en grande, con su hora de inicio y de fin.
+ *  Empieza al reportarse y dura lo que declaró quien la cerró; abierta, cuenta hasta ahora.
+ */
+function TiempoIncidencia({
+  inc,
+  mostrarCostes,
+}: {
+  inc: IncidenciaItem
+  mostrarCostes: boolean
+}) {
+  const abierta = esPendiente(inc.estado)
+  if (!abierta && inc.tiempo_parada_min == null) return null
+  const minutos = abierta
+    ? Math.max(0, (Date.now() - new Date(inc.created_at).getTime()) / 60000)
+    : (inc.tiempo_parada_min as number)
+  const fin = abierta ? null : new Date(new Date(inc.created_at).getTime() + minutos * 60000).toISOString()
+  const t = fmtTramo(inc.created_at, fin)
+  return (
+    <p className="m-0 mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <span className={`text-[22px] font-extrabold tracking-tight ${abierta ? 'text-p-mal' : 'text-p-texto'}`}>
+        {fmtDuracion(minutos)}
+      </span>
+      <span className="text-sm text-p-texto2">
+        {abierta ? (
+          <>
+            parado desde las <strong className="text-p-texto">{horaPlanta(inc.created_at)}</strong>
+          </>
+        ) : (
+          <>
+            de parada · <strong className="text-p-texto">{t.rango}</strong>
+          </>
+        )}{' '}
+        · {t.dia}
+        {mostrarCostes && !abierta ? ` · ${inc.coste ?? 0} €` : ''}
+      </span>
+    </p>
+  )
+}
+
+const ESTADO_INCIDENCIA: Record<string, { texto: string; tono: Tono }> = {
+  abierta: { texto: 'Abierta', tono: 'mal' },
+  en_revision: { texto: 'En revisión', tono: 'aviso' },
+  resuelta: { texto: 'Resuelta', tono: 'ok' },
+  cerrada: { texto: 'Cerrada', tono: 'gris' },
+}
+
+const PESTANAS_ORDEN: { valor: FiltroOrdenes; texto: string }[] = [
+  { valor: 'active', texto: 'En curso' },
+  { valor: 'draft', texto: 'Borradores' },
+  { valor: 'completed', texto: 'Completadas' },
+  { valor: 'cancelled', texto: 'Canceladas' },
+  { valor: 'todas', texto: 'Todas' },
+]
+
+/** Etiqueta de estado de la fila. Las órdenes en curso no la llevan: su etiqueta es
+ *  "A tiempo" / "En riesgo" / "Retraso", que dice más. */
+const ESTADO_FILA: Record<string, { texto: string; tono: Tono }> = {
+  draft: { texto: 'Borrador', tono: 'gris' },
+  completed: { texto: 'Completada', tono: 'ok' },
+  cancelled: { texto: 'Cancelada', tono: 'mal' },
+}
+
+const BTN = 'min-h-[36px] px-3.5 rounded-[8px] text-sm font-semibold border cursor-pointer disabled:opacity-40'
+const BTN_NEUTRO = 'bg-transparent text-p-texto2 border-p-borde hover:text-p-texto'
+const BTN_PRINCIPAL = 'bg-p-plan text-white border-p-plan hover:opacity-90'
+const BTN_OK = 'bg-p-ok text-white border-p-ok hover:opacity-90'
+const BTN_PELIGRO = 'bg-transparent text-p-mal border-p-mal-borde hover:bg-p-mal-bg'
 
 const ESTADOS_ORDEN: Record<string, { label: string; badge: string }> = {
   draft: { label: 'Borrador', badge: 'border-kavana-border text-kavana-text-dim' },
@@ -499,8 +648,17 @@ const inputSmCls =
   'bg-kavana-dark border border-kavana-border rounded-sm px-2 py-1 text-sm min-h-[40px] w-full'
 
 /** Gestión de órdenes (Fase A1): CRUD y máquina de estados desde la UI. */
-function OrdersManager({ onCambio }: { onCambio: () => void }) {
+function OrdersManager({
+  onCambio,
+  seguimiento,
+}: {
+  onCambio: () => void
+  seguimiento: SeguimientoOrden[]
+}) {
   const [orders, setOrders] = useState<OrderItem[]>([])
+  const [filtro, setFiltro] = useState<FiltroOrdenes>('active')
+  const [busqueda, setBusqueda] = useState('')
+  const [visibles, setVisibles] = useState(15)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -544,6 +702,15 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
     }, 50)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const lista = filtrarOrdenes(orders, seguimiento, filtro, busqueda)
+  const cuenta = contarOrdenes(orders)
+  const segPorNumero = new Map(seguimiento.map((x) => [x.numero, x]))
+
+  const cancelar = (o: OrderItem) => {
+    if (!window.confirm(`¿Cancelar la orden ${o.numero}? Dejará de aparecer en producción.`)) return
+    transitar(o, 'cancelled')
+  }
 
   const abrirForm = () => {
     const siguiente = !showForm
@@ -923,76 +1090,125 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
         <p className="text-kavana-text-dim text-sm">Sin órdenes. Crea la primera desde aquí.</p>
       )}
 
-      <ul className="space-y-2">
-        {orders.map((o) => {
-          const est = ESTADOS_ORDEN[o.estado] ?? { label: o.estado, badge: '' }
+      {orders.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Selector
+            opciones={PESTANAS_ORDEN.map((p) => ({ valor: p.valor, texto: `${p.texto} (${cuenta[p.valor]})` }))}
+            valor={filtro}
+            onCambio={(f) => {
+              setFiltro(f)
+              setVisibles(15)
+            }}
+            etiqueta="Estado de las órdenes"
+          />
+          <input
+            type="search"
+            aria-label="Buscar órdenes"
+            placeholder="Buscar por n.º de orden, cliente, producto o puesto"
+            value={busqueda}
+            onChange={(e) => {
+              setBusqueda(e.target.value)
+              setVisibles(15)
+            }}
+            className="flex-1 min-w-[220px] min-h-[44px] px-3 rounded-[10px] border border-p-borde bg-p-tarjeta text-sm text-p-texto"
+          />
+        </div>
+      )}
+
+      {orders.length > 0 && lista.length === 0 && (
+        <p className="m-0 text-sm text-p-texto2">
+          {busqueda.trim()
+            ? 'Ninguna orden encaja con lo que buscas en esta pestaña.'
+            : 'No hay órdenes en esta pestaña.'}
+        </p>
+      )}
+
+      <ul className="m-0 p-0 list-none flex flex-col gap-2.5">
+        {lista.slice(0, visibles).map((o) => {
           const ocupada = ocupoId === o.id
+          const seg = segPorNumero.get(o.numero)
+          const pct = seg && seg.objetivo > 0 ? (seg.piezas / seg.objetivo) * 100 : null
+          const estOrden = seg ? ESTADO_ORDEN[seg.estado] : null
+          const pastilla = ESTADO_FILA[o.estado]
           return (
-            <li key={o.id} className="border-t border-kavana-border pt-2 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <li key={o.id} className="rounded-[10px] border border-p-borde p-3 text-sm">
+              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2">
                 <div className="min-w-0">
-                  <p className="mono-data font-semibold">{o.numero}</p>
-                  <p className="text-kavana-text-dim text-xs">
-                    {o.cliente ?? 'Sin cliente'}
-                    {o.fecha_entrega
-                      ? ` · entrega ${new Date(o.fecha_entrega).toLocaleDateString('es-ES')}`
-                      : ''}
+                  <p className="m-0 flex flex-wrap items-center gap-2">
+                    <span className="mono-data font-bold text-base text-p-texto">{o.numero}</span>
+                    {pastilla && <Pastilla tono={pastilla.tono}>{pastilla.texto}</Pastilla>}
+                  </p>
+                  <p className="m-0 text-xs text-p-texto2 truncate">
+                    {[o.cliente ?? 'Sin cliente', seg?.producto, seg?.puesto].filter(Boolean).join(' · ')}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`mono-data text-[10px] uppercase px-2 py-0.5 border rounded-sm ${est.badge}`}
-                  >
-                    {est.label}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => abrirDetalle(o)}
-                    className="text-kavana-text-dim text-xs uppercase tracking-widest hover:underline"
-                  >
-                    {detalle?.id === o.id ? 'Cerrar' : 'Detalle'}
-                  </button>
-                  {o.estado === 'draft' && (
+                <div className="min-w-0">
+                  {seg && pct !== null && (
                     <>
-                      <button
-                        type="button"
-                        disabled={ocupada}
-                        onClick={() => transitar(o, 'active')}
-                        className="text-kavana-orange text-xs uppercase tracking-widest hover:underline disabled:opacity-40"
-                      >
-                        Lanzar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={ocupada}
-                        onClick={() => eliminar(o)}
-                        className="text-red-400 text-xs uppercase tracking-widest hover:underline disabled:opacity-40"
-                      >
-                        Eliminar
-                      </button>
-                    </>
-                  )}
-                  {o.estado === 'active' && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={ocupada}
-                        onClick={() => transitar(o, 'completed')}
-                        className="text-kavana-ok text-xs uppercase tracking-widest hover:underline disabled:opacity-40"
-                      >
-                        Completar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={ocupada}
-                        onClick={() => transitar(o, 'cancelled')}
-                        className="text-red-400 text-xs uppercase tracking-widest hover:underline disabled:opacity-40"
-                      >
-                        Cancelar
-                      </button>
+                      <p className="m-0 mb-1 text-xs text-p-texto2">
+                        <strong className="text-p-texto">{fmtNum(seg.piezas)}</strong> de {fmtNum(seg.objetivo)}{' '}
+                        piezas · {fmtNum(Math.round(pct))} %
+                      </p>
+                      <BarraProgreso pct={pct} tono={estOrden?.tono ?? 'gris'} etiqueta={`Avance de ${o.numero}`} />
                     </>
                   )}
                 </div>
+                <div className="flex md:flex-col md:items-end items-center gap-x-3 gap-y-1">
+                  <span className="text-sm font-semibold text-p-texto whitespace-nowrap">
+                    {o.fecha_entrega ? `Entrega ${fmtEntrega(o.fecha_entrega)}` : 'Sin fecha de entrega'}
+                  </span>
+                  {estOrden && <Pastilla tono={estOrden.tono}>{estOrden.texto}</Pastilla>}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => abrirDetalle(o)}
+                  className={`${BTN} ${BTN_NEUTRO}`}
+                >
+                  {detalle?.id === o.id ? 'Cerrar detalle' : 'Detalle'}
+                </button>
+                {o.estado === 'draft' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => transitar(o, 'active')}
+                      className={`${BTN} ${BTN_PRINCIPAL}`}
+                    >
+                      Lanzar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => eliminar(o)}
+                      className={`${BTN} ${BTN_PELIGRO}`}
+                    >
+                      Eliminar
+                    </button>
+                  </>
+                )}
+                {o.estado === 'active' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => transitar(o, 'completed')}
+                      className={`${BTN} ${BTN_OK}`}
+                    >
+                      Completar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => cancelar(o)}
+                      className={`${BTN} ${BTN_PELIGRO}`}
+                    >
+                      Cancelar
+                    </button>
+                  </>
+                )}
               </div>
 
               {detalle?.id === o.id && (
@@ -1067,6 +1283,16 @@ function OrdersManager({ onCambio }: { onCambio: () => void }) {
           )
         })}
       </ul>
+
+      {lista.length > visibles && (
+        <button
+          type="button"
+          onClick={() => setVisibles((n) => n + 20)}
+          className="min-h-[40px] w-full border border-p-borde rounded-[8px] bg-transparent text-sm font-semibold text-p-texto2 hover:text-p-texto cursor-pointer"
+        >
+          Ver más ({lista.length - visibles} restantes)
+        </button>
+      )}
     </div>
   )
 }
@@ -1077,91 +1303,162 @@ const ESTADOS_CALIDAD: Record<string, { label: string; badge: string }> = {
   rework: { label: 'Retrabajo', badge: 'border-kavana-orange text-kavana-orange' },
 }
 
-/** Bandeja de calidad (Fase A3): últimos autocontroles de la planta. */
+/** Bandeja de calidad (Fase A3): resumen de hoy y últimos autocontroles de la planta. */
 function QualityBoard() {
   const [records, setRecords] = useState<QualityRecordOut[]>([])
+  const [cargado, setCargado] = useState(false)
   const [err, setErr] = useState('')
   const [abierto, setAbierto] = useState<string | null>(null)
+  const [filtro, setFiltro] = useState<FiltroControles>('todos')
+  const [visibles, setVisibles] = useState(10)
 
   useEffect(() => {
     api
-      .getQualityRecords(10)
-      .then((r) => setRecords(r.records))
+      .getQualityRecords(200)
+      .then((r) => {
+        setRecords(r.records)
+        setCargado(true)
+      })
       .catch(() => setErr('No se pudieron cargar los registros de calidad'))
   }, [])
 
-  return (
-    <div className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="m-0 text-lg font-bold text-p-texto">Autocontroles de calidad</h2>
-        <span className="text-[10px] text-kavana-text-dim">{records.length} últimos</span>
-      </div>
+  const hoy = resumenCalidad(records)
+  const fallos = records.filter((r) => r.overall_status !== 'approved').length
+  const lista = filtrarControles(records, filtro)
 
-      {err && <p className="text-kavana-danger text-sm">{err}</p>}
-      {!err && records.length === 0 && (
-        <p className="text-kavana-text-dim text-sm">Sin autocontroles registrados.</p>
+  return (
+    <div className="flex flex-col gap-6">
+      {cargado && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-label="Resumen de calidad de hoy">
+          <KpiCard
+            label="Controles hoy"
+            valor={hoy.total === 0 ? '--' : fmtNum(hoy.total)}
+            contexto={hoy.total === 0 ? 'Aún no hay controles hoy.' : `${fmtNum(hoy.conformes)} conformes`}
+          />
+          <KpiCard
+            label="Conformes"
+            valor={hoy.pct === null ? '--' : fmtNum(hoy.pct)}
+            unidad={hoy.pct === null ? undefined : '%'}
+            barra={hoy.pct === null ? undefined : { pct: hoy.pct, tono: hoy.noConformes === 0 ? 'ok' : 'aviso' }}
+            contexto="Controles aprobados sobre los de hoy."
+          />
+          <KpiCard
+            label="No conformes hoy"
+            valor={fmtNum(hoy.noConformes)}
+            estado={
+              hoy.total === 0
+                ? undefined
+                : hoy.noConformes === 0
+                  ? { texto: 'Ninguno', tono: 'ok' }
+                  : { texto: 'Revisar', tono: 'mal' }
+            }
+            contexto={
+              hoy.noConformes === 0
+                ? 'Ningún control rechazado ni a retrabajar.'
+                : 'Rechazados o a retrabajar. Filtra «Con fallos» para verlos.'
+            }
+          />
+        </div>
       )}
 
-      <ul className="space-y-2">
-        {records.map((r) => {
-          const est = ESTADOS_CALIDAD[r.overall_status] ?? {
-            label: r.overall_status,
-            badge: '',
-          }
-          const pasan = r.measurements.filter((m) => m.is_passed).length
-          const total = r.measurements.length
-          return (
-            <li key={r.id} className="border-t border-kavana-border pt-2 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="mono-data">{r.workstation_id ?? '—'}</p>
-                  <p className="text-kavana-text-dim text-xs">
-                    {r.operator?.name ?? '—'} ·{' '}
-                    {new Date(r.created_at).toLocaleString('es-ES')}
-                    {total > 0 ? ` · ${pasan}/${total} controles conformes` : ''}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`mono-data text-[10px] uppercase px-2 py-0.5 border rounded-sm ${est.badge}`}
-                  >
-                    {est.label}
-                  </span>
-                  {total > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setAbierto(abierto === r.id ? null : r.id)}
-                      className="text-kavana-text-dim text-xs uppercase tracking-widest hover:underline"
-                    >
-                      {abierto === r.id ? 'Ocultar' : 'Medidas'}
-                    </button>
-                  )}
-                </div>
-              </div>
+      <div className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="m-0 text-lg font-bold text-p-texto">Autocontroles de calidad</h2>
+          <Selector
+            opciones={[
+              { valor: 'todos', texto: `Todos (${records.length})` },
+              { valor: 'fallos', texto: `Con fallos (${fallos})` },
+            ]}
+            valor={filtro}
+            onCambio={(f) => {
+              setFiltro(f)
+              setVisibles(10)
+            }}
+            etiqueta="Filtro de controles"
+          />
+        </div>
 
-              {abierto === r.id && (
-                <ul className="mt-2 space-y-1 text-xs">
-                  {r.measurements.map((m, i) => (
-                    <li key={i} className="flex items-center justify-between gap-2">
-                      <span className={m.is_passed ? 'text-kavana-ok' : 'text-kavana-danger'}>
-                        {m.is_passed ? '✓' : '✗'} {m.check_name}
-                      </span>
-                      <span className="mono-data text-kavana-text-dim">
-                        {String(m.value_entered)}
-                        {m.nominal != null
-                          ? ` (nominal ${m.nominal}${m.tol_plus != null ? ` +${m.tol_plus}` : ''}${
-                              m.tol_minus != null ? ` -${m.tol_minus}` : ''
-                            })`
-                          : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+        {err && <p className="text-kavana-danger text-sm">{err}</p>}
+        {!err && cargado && records.length === 0 && (
+          <p className="text-kavana-text-dim text-sm">Sin autocontroles registrados.</p>
+        )}
+        {!err && records.length > 0 && lista.length === 0 && (
+          <p className="text-kavana-text-dim text-sm">
+            Ningún control con fallos entre los {records.length} últimos.
+          </p>
+        )}
+
+        <ul className="space-y-2">
+          {lista.slice(0, visibles).map((r) => {
+            const est = ESTADOS_CALIDAD[r.overall_status] ?? {
+              label: r.overall_status,
+              badge: '',
+            }
+            const pasan = r.measurements.filter((m) => m.is_passed).length
+            const total = r.measurements.length
+            return (
+              <li key={r.id} className="border-t border-kavana-border pt-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="mono-data">{r.workstation_id ?? '—'}</p>
+                    <p className="text-kavana-text-dim text-xs">
+                      {r.operator?.name ?? '—'} ·{' '}
+                      {new Date(r.created_at).toLocaleString('es-ES')}
+                      {total > 0 ? ` · ${pasan}/${total} controles conformes` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`mono-data text-[10px] uppercase px-2 py-0.5 border rounded-sm ${est.badge}`}
+                    >
+                      {est.label}
+                    </span>
+                    {total > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAbierto(abierto === r.id ? null : r.id)}
+                        className="text-kavana-text-dim text-xs uppercase tracking-widest hover:underline"
+                      >
+                        {abierto === r.id ? 'Ocultar' : 'Medidas'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {abierto === r.id && (
+                  <ul className="mt-2 space-y-1 text-xs">
+                    {r.measurements.map((m, i) => (
+                      <li key={i} className="flex items-center justify-between gap-2">
+                        <span className={m.is_passed ? 'text-kavana-ok' : 'text-kavana-danger'}>
+                          {m.is_passed ? '✓' : '✗'} {m.check_name}
+                        </span>
+                        <span className="mono-data text-kavana-text-dim">
+                          {String(m.value_entered)}
+                          {m.nominal != null
+                            ? ` (nominal ${m.nominal}${m.tol_plus != null ? ` +${m.tol_plus}` : ''}${
+                                m.tol_minus != null ? ` -${m.tol_minus}` : ''
+                              })`
+                            : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+
+        {lista.length > visibles && (
+          <button
+            type="button"
+            onClick={() => setVisibles((n) => n + 20)}
+            className="min-h-[40px] w-full border border-p-borde rounded-[8px] bg-transparent text-sm font-semibold text-p-texto2 hover:text-p-texto cursor-pointer"
+          >
+            Ver más ({lista.length - visibles} restantes)
+          </button>
+        )}
+      </div>
     </div>
   )
 }

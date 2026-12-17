@@ -159,6 +159,41 @@ def get_planta(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.get("/paradas")
+def get_paradas(
+    db: DbDep,
+    periodo: str = "semana",
+    current_user: Annotated[
+        User,
+        Depends(require_roles(get_current_user, "supervisor")),
+    ] = None,
+):
+    """Paradas del periodo una a una: puesto, motivo, hora de inicio, de fin y duración."""
+    from datetime import UTC, datetime
+
+    from app.services.panel_planta import ventana_periodo
+    from app.services.paradas import listado_paradas
+
+    try:
+        desde, hasta = ventana_periodo(periodo, datetime.now(UTC))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    paradas = listado_paradas(db, current_user.tenant_id, desde, hasta, limite=500)
+    return {
+        "periodo": periodo,
+        "total": len(paradas),
+        "paradas": [
+            {
+                **p,
+                "inicio": p["inicio"].isoformat(),
+                "fin": p["fin"].isoformat() if p["fin"] else None,
+                "minutos": round(p["minutos"], 1),
+            }
+            for p in paradas
+        ],
+    }
+
+
 @router.get("/alertas")
 def get_alertas(
     db: DbDep,

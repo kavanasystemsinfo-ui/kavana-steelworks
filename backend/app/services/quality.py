@@ -202,6 +202,10 @@ def registrar_autocontrol(
     return record
 
 
+# Tope duro de registros por consulta: el panel del supervisor cuenta los de todo el día.
+LIMITE_REGISTROS = 200
+
+
 def listar_registros(
     db: Session, tenant_id: uuid.UUID, order_id: uuid.UUID | None = None, limit: int = 20
 ) -> list[QualityRecord]:
@@ -209,7 +213,8 @@ def listar_registros(
     q = db.query(QualityRecord).filter(QualityRecord.tenant_id == tenant_id)
     if order_id is not None:
         q = q.filter(QualityRecord.order_id == order_id)
-    return q.order_by(QualityRecord.created_at.desc()).limit(min(max(limit, 1), 50)).all()
+    tope = min(max(limit, 1), LIMITE_REGISTROS)
+    return q.order_by(QualityRecord.created_at.desc()).limit(tope).all()
 
 
 def listar_modelos(db: Session, tenant_id: uuid.UUID) -> list[ManufacturingModel]:

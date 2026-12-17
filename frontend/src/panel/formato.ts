@@ -1,6 +1,6 @@
 /** Formatos de cifras del panel de mando (es-ES, como se lee en planta). */
 
-import { fechaYHoraPlanta, TZ_PLANTA } from '../lib/tiempo'
+import { diaAnterior, fechaYHoraPlanta, TZ_PLANTA } from '../lib/tiempo'
 
 /** Punto de miles también con 4 cifras (1.180): es-ES no lo pone por defecto. */
 const AGRUPAR = { useGrouping: 'always' } as unknown as Intl.NumberFormatOptions
@@ -59,4 +59,30 @@ export function fmtEntrega(iso: string, ahora = new Date()): string {
   if (diaEntrega === fechaYHoraPlanta(manana).fecha) return `Mañana ${horaPlanta(iso)}`
   const p = new Date(`${diaEntrega}T12:00:00Z`)
   return `${DIAS[p.getUTCDay()]} ${p.getUTCDate()} ${MESES[p.getUTCMonth()]}`
+}
+
+/** Un día de planta (YYYY-MM-DD) como se dice en voz alta: "Hoy", "Ayer" o "mié 16 dic". */
+export function etiquetaDia(fecha: string, ahora = new Date()): string {
+  const hoy = fechaYHoraPlanta(ahora).fecha
+  if (fecha === hoy) return 'Hoy'
+  if (fecha === diaAnterior(hoy)) return 'Ayer'
+  const p = new Date(`${fecha}T12:00:00Z`)
+  return `${DIAS[p.getUTCDay()]} ${p.getUTCDate()} ${MESES[p.getUTCMonth()]}`
+}
+
+/** Un tramo de tiempo para leerlo de un vistazo: el día y "09:12 – 10:05".
+ *  Sin hora de fin (sigue en marcha) pone "en curso"; si acaba otro día lo avisa. */
+export function fmtTramo(
+  inicioIso: string,
+  finIso: string | null,
+  ahora = new Date(),
+): { dia: string; rango: string } {
+  const diaInicio = fechaYHoraPlanta(new Date(inicioIso)).fecha
+  const dia = etiquetaDia(diaInicio, ahora)
+  if (!finIso) return { dia, rango: `${horaPlanta(inicioIso)} – en curso` }
+  const otroDia = fechaYHoraPlanta(new Date(finIso)).fecha !== diaInicio
+  return {
+    dia,
+    rango: `${horaPlanta(inicioIso)} – ${horaPlanta(finIso)}${otroDia ? ' (día siguiente)' : ''}`,
+  }
 }

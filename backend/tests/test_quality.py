@@ -425,6 +425,30 @@ def test_get_quality_records_filtra_por_orden(db_session, tenant, user):
     assert len(body["records"][0]["measurements"]) == 1
 
 
+def test_listar_registros_admite_pedir_mas_de_50(db_session, tenant, user):
+    """El panel del supervisor cuenta los controles de todo el día: el tope
+    de 50 dejaba el resumen "hoy" a medias en un día con mucha actividad."""
+    from app.services.quality import listar_registros
+
+    modelo = make_model(db_session, tenant, code="MOD-MUCHOS", checks=plan_basico())
+    orden = make_order(db_session, tenant)
+    for _ in range(210):
+        db_session.add(
+            QualityRecord(
+                tenant_id=tenant.id,
+                order_id=orden.id,
+                workstation_id="LINEA-1",
+                operator_id=user.id,
+                manufacturing_model_id=modelo.id,
+                overall_status="approved",
+            )
+        )
+    db_session.commit()
+
+    assert len(listar_registros(db_session, tenant.id, limit=120)) == 120
+    assert len(listar_registros(db_session, tenant.id, limit=100000)) == 200  # tope duro
+
+
 def test_get_quality_models_devuelve_plan(db_session, tenant, user):
     modelo = make_model(db_session, tenant, code="MOD-PLAN", checks=plan_basico())
 

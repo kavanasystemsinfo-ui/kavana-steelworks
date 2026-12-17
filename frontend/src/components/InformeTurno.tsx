@@ -9,11 +9,27 @@ const fmt = (n: number, dec = 0) => n.toLocaleString('es-ES', { maximumFractionD
 /** Informe de turno (adopción de "Reports" del legacy): fecha + turno A/B/C,
  *  tabla por puesto, descarga CSV para Excel e impresión (guardar como PDF).
  */
-export function InformeTurno() {
+export function InformeTurno({
+  fecha: fechaFuera,
+  turno: turnoFuera,
+  onFecha,
+  onTurno,
+}: {
+  fecha?: string
+  turno?: string
+  onFecha?: (fecha: string) => void
+  onTurno?: (turno: string) => void
+} = {}) {
   const mostrarCostes = useMostrarCostes()
   const inicial = turnoActual()
-  const [fecha, setFecha] = useState(inicial.fecha)
-  const [turno, setTurno] = useState<string>(inicial.turno)
+  // Con fecha y turno de fuera (la sección Producción los comparte con "Turnos del día")
+  // el informe sigue lo que se elige allí; solo, lleva su propio estado.
+  const [fechaPropia, setFechaPropia] = useState(inicial.fecha)
+  const [turnoPropio, setTurnoPropio] = useState<string>(inicial.turno)
+  const fecha = fechaFuera ?? fechaPropia
+  const turno = turnoFuera ?? turnoPropio
+  const setFecha = (f: string) => (onFecha ? onFecha(f) : setFechaPropia(f))
+  const setTurno = (t: string) => (onTurno ? onTurno(t) : setTurnoPropio(t))
   const [informe, setInforme] = useState<InformeTurnoData | null>(null)
   const [error, setError] = useState('')
 
