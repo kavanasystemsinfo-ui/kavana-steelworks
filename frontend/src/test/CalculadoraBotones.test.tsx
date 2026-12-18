@@ -28,6 +28,17 @@ describe('Calculadoras del puesto', () => {
     ])
   })
 
+  it('el botón +1 palet no fija un fondo claro: en tema oscuro quedaba blanco sobre blanco', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [palet] }))
+    render(<CalculadoraBotones puesto="LINEA-1" onSumar={vi.fn()} />)
+    await screen.findByText('40 piezas')
+
+    const boton = screen.getByRole('button', { name: /\+1 palet/i })
+    // Un color literal no cambia con el tema; el fondo debe salir de los tokens
+    // (que el panel reasigna en claro y en oscuro).
+    expect(boton.className).not.toMatch(/bg-\[#/)
+  })
+
   it('crea una calculadora nueva con el total del palet a la vista', async () => {
     const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
       Promise.resolve({

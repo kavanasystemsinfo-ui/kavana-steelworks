@@ -71,7 +71,7 @@ export function CalculadoraBotones({
           type="button"
           disabled={!calc}
           onClick={() => calc && onSumar('palets', calc.piezas_palet, nombre)}
-          className={`${boton} border-2 border-kavana-orange bg-[#fff4ee]`}
+          className={`${boton} border-2 border-kavana-orange bg-kavana-orange/10`}
         >
           <span className="text-2xl font-extrabold">+1 palet</span>
           <span className="text-sm text-p-texto2">{calc ? `${calc.piezas_palet} piezas` : '—'}</span>

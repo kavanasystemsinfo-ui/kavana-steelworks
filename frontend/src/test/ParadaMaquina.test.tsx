@@ -57,4 +57,13 @@ describe('Paradas con un toque', () => {
     expect(JSON.parse(String(init.body))).toEqual({ nota: 'motor caliente' })
     expect(onFin).toHaveBeenCalled()
   })
+
+  it('el campo de la nota tiene fondo blanco fijo, así que su texto no sigue el tema', () => {
+    render(<PantallaParada parada={parada} orden="OP-1" onCambio={vi.fn()} onFin={vi.fn()} onError={vi.fn()} />)
+    const campo = screen.getByPlaceholderText(/cuchilla/i)
+    // En tema oscuro text-p-texto es casi blanco: blanco sobre blanco.
+    expect(campo.className).toContain('bg-white')
+    expect(campo.className).not.toContain('text-p-texto')
+    expect(campo.className).toMatch(/text-\[#/)
+  })
 })
