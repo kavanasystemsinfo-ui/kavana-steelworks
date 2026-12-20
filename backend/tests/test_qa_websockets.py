@@ -15,9 +15,9 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
-from jose import jwt
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import get_settings
