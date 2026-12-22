@@ -349,3 +349,31 @@ body {
     box-shadow: -1px 0 0 rgba(255, 255, 255, 0.07);
   }
 }
+
+/* Escala la chapa en pantallas grandes para que tenga presencia al 100 % de zoom;
+   baja de escala si el ancho o el alto no dan para evitar cortes o scroll. */
+@media (min-width: 1200px) and (min-height: 540px) {
+  .chapa-acero {
+    zoom: 1.2;
+  }
+}
+@media (min-width: 1320px) and (min-height: 600px) {
+  .chapa-acero {
+    zoom: 1.35;
+  }
+}
+@media (min-width: 1460px) and (min-height: 680px) {
+  .chapa-acero {
+    zoom: 1.5;
+  }
+}
+@media (min-width: 1620px) and (min-height: 750px) {
+  .chapa-acero {
+    zoom: 1.65;
+  }
+}
+@media (min-width: 1760px) and (min-height: 820px) {
+  .chapa-acero {
+    zoom: 1.8;
+  }
+}
