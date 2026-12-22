@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -23,7 +23,9 @@ from app.core.database import SessionLocal
 from app.core.security import autenticar, require_roles
 from app.models import Material, Order, OrderLine, Product, User, Workstation
 from app.models.quality import ManufacturingModel, ModelWorkstationMaterial
+from app.services.buscar_ordenes import condicion_busqueda
 from app.services.sequences import next_sequence
+from app.services.textos_demo import sin_marca_demo
 
 router = APIRouter(prefix="/api/v1/orders", tags=["orders"])
 
@@ -101,7 +103,7 @@ def _order_dict(order: Order) -> dict:
         "estado": order.estado,
         "cliente": order.cliente,
         "fecha_entrega": order.fecha_entrega.isoformat() if order.fecha_entrega else None,
-        "notas": order.notas,
+        "notas": sin_marca_demo(order.notas),
         "lines": [
             {
                 "id": str(line.id),
@@ -197,16 +199,26 @@ def _validar_lineas(db: Session, tenant_id: uuid.UUID, lines: list[LineIn]) -> N
 @router.get("", response_model=list[OrderOut])
 def list_orders(
     db: DbDep,
+    q: Annotated[str | None, Query(max_length=100)] = None,
     current_user: Annotated[
         User,
         Depends(require_roles(get_current_user, "supervisor")),
     ] = None,
 ):
-    """Órdenes del tenant (creación descendente, límite 50)."""
-    ordenes = (
+    """Órdenes del tenant (creación descendente, límite 50).
+
+    Con `q` busca en todas, también en las antiguas: número, cliente, puesto, bobina,
+    lote u operario que trabajó en ella.
+    """
+    consulta = (
         db.query(Order)
+        .options(selectinload(Order.lines))
         .filter(Order.tenant_id == current_user.tenant_id)
-        .order_by(Order.created_at.desc())
+    )
+    if q and q.strip():
+        consulta = consulta.filter(condicion_busqueda(db, current_user.tenant_id, q))
+    ordenes = (
+        consulta.order_by(Order.created_at.desc())
         .limit(LIMITE_ORDENES)
         .all()
     )
@@ -313,6 +325,7 @@ def create_order(
         cliente=body.cliente,
         fecha_entrega=body.fecha_entrega,
         notas=body.notas,
+        creada_por_user_id=current_user.id,
     )
     db.add(order)
     db.flush()
@@ -351,6 +364,9 @@ def update_order(
         raise HTTPException(status_code=409, detail="La orden ya está cerrada")
 
     cambios = body.model_dump(exclude_unset=True)
+    # La marca del simulador no se enseña: guardar la cabecera sin tocar las notas no la borra
+    if "notas" in cambios and (cambios["notas"] or None) == sin_marca_demo(order.notas):
+        del cambios["notas"]
     for campo, valor in cambios.items():
         setattr(order, campo, valor)
     db.commit()

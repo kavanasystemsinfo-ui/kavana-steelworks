@@ -61,6 +61,15 @@ describe('Tour guiado en el Layout', () => {
     expect(await screen.findByRole('dialog', { name: 'Una pestaña por pregunta' }, { timeout: 3000 })).toBeInTheDocument()
   })
 
+  it('no se abre solo si se llega por el enlace de una orden: la cerraría', async () => {
+    comoRol('supervisor', true)
+    window.history.replaceState({}, '', '/supervisor?vista=ordenes&orden=o1')
+    montar('/supervisor?vista=ordenes&orden=o1')
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('no se abre solo con una cuenta propia (no es la demo)', async () => {
     comoRol('operator', false)
     montar('/operario')

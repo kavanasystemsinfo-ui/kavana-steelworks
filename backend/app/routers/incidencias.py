@@ -20,6 +20,7 @@ from app.core.database import SessionLocal
 from app.core.security import autenticar, require_roles
 from app.models import User
 from app.services.photo_validator import MAX_FOTO_BYTES
+from app.services.textos_demo import sin_marca_demo
 
 router = APIRouter(prefix="/api/v1/incidencias", tags=["incidencias"])
 
@@ -327,7 +328,7 @@ def _out(i) -> dict:
         "foto_size": i.foto_size,
         "estado": i.estado,
         "resolucion_tipo": i.resolucion_tipo,
-        "resolucion_descripcion": i.resolucion_descripcion,
+        "resolucion_descripcion": sin_marca_demo(i.resolucion_descripcion),
         "tiempo_parada_min": i.tiempo_parada_min,
         "coste": i.coste,
         "created_at": i.created_at,

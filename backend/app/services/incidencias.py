@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.incidencia import ESTADOS_INCIDENCIA, Incidencia, IncidenciaHistorial
 from app.models.order import Order, OrderLine
+from app.models.traceability import ProductionLog
 from app.services.demo_context import resolver_operario, resolver_tenant
 from app.services.events import broker
 from app.services.incidencia_uploads import UploadError
@@ -24,7 +25,26 @@ LIMITE_INCIDENCIAS = 50  # spec 04: límite duro de listado
 
 
 def _resolver_orden_activa(db: Session, tenant_id, linea_id) -> Order | None:
-    """Orden activa de la línea (la más reciente), como el legacy."""
+    """Orden que se está trabajando en el puesto: la activa con el último registro.
+
+    Si nadie ha registrado nada todavía, la activa más reciente. Antes era siempre la más
+    reciente y la incidencia caía en una orden que aún esperaba en la cola (T-211).
+    """
+    en_marcha = db.scalar(
+        select(Order)
+        .join(OrderLine, OrderLine.order_id == Order.id)
+        .join(ProductionLog, ProductionLog.line_id == OrderLine.id)
+        .where(
+            Order.tenant_id == tenant_id,
+            Order.estado == "active",
+            OrderLine.workstation_id == linea_id,
+            OrderLine.estado != "completed",
+        )
+        .order_by(ProductionLog.timestamp.desc())
+        .limit(1)
+    )
+    if en_marcha is not None:
+        return en_marcha
     return db.scalar(
         select(Order)
         .join(OrderLine, OrderLine.order_id == Order.id)

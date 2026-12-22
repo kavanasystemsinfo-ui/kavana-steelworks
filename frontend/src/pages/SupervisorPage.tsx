@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { EntregasDeLaPlanta, VistaParadas } from '../components/BloquesPlanta'
 import { FichaPuesto } from '../components/FichaPuesto'
-import { FichaTrazabilidadVista } from '../components/FichaTrazabilidadVista'
+import { BuscadorOrdenes } from '../components/BuscadorOrdenes'
+import { SeguimientoDeOrden } from '../components/SeguimientoDeOrden'
 import { InformeTurno } from '../components/InformeTurno'
 import { TurnosDelDia } from '../components/TurnosDelDia'
 import { ModoTv } from '../components/ModoTv'
@@ -32,6 +33,7 @@ import { turnoActual } from '../lib/tiempo'
 import { fmtDuracion, fmtEntrega, fmtNum, fmtTramo, horaPlanta } from '../panel/formato'
 import type { Tono } from '../panel/tokens'
 import { ESTADO_ORDEN, useTurno } from '../panel/turno'
+import { useBusquedaOrdenes } from '../panel/busqueda'
 import { useMostrarCostes } from '../panel/opciones'
 import { vistaDeUrl, type Vista } from '../panel/vistas'
 import type {
@@ -44,7 +46,6 @@ import type {
   WorkstationModel,
   QualityRecordOut,
   WorkstationOut,
-  FichaTrazabilidad,
 } from '../lib/api'
 
 interface IncidenciaItem {
@@ -86,8 +87,8 @@ function Cabecera({ titulo, texto }: { titulo: string; texto: string }) {
 
 /** Panel de Supervisor: "planta en un vistazo" (filosofía Jorge).
  *  OEE y KPIs reales del backend (spec 03), polling cada 10 s.
- *  Trazabilidad ISO 9001 (spec 04): selector de orden + serie temporal
- *  de eventos inmutables, carga bajo demanda (no polling).
+ *  Trazabilidad ISO 9001 (spec 04): buscador de órdenes y seguimiento de cada una,
+ *  carga bajo demanda (no polling).
  */
 export function SupervisorPage() {
   const [modoTv, setModoTv] = useState(false)
@@ -95,8 +96,6 @@ export function SupervisorPage() {
   const turno = useTurno()
 
   const [orders, setOrders] = useState<OrderItem[]>([])
-  const [selectedOrder, setSelectedOrder] = useState('')
-  const [ficha, setFicha] = useState<FichaTrazabilidad | null>(null)
   const [traceError, setTraceError] = useState('')
 
   // Incidencias de planta (spec 04 §3.3): listado y resolución
@@ -179,6 +178,11 @@ export function SupervisorPage() {
   // La ficha de un puesto se abre encima de la sección en la que estás, y Volver te deja en ella
   const aqui: Record<string, string> = sub ? { vista, sub } : { vista }
   const verPuesto = (codigo: string) => setParams({ ...aqui, puesto: codigo })
+  // El seguimiento de una orden se abre encima de todo; Volver deja donde se estaba (la
+  // sección o la ficha del puesto desde la que se abrió)
+  const orden = params.get('orden')
+  const verOrden = (id: string) =>
+    setParams(puesto ? { ...aqui, puesto, orden: id } : { ...aqui, orden: id })
 
   // Los avisos de En vivo llevan a donde se resuelven
   const irDesdeTurno = (destino: DestinoTurno) => {
@@ -195,12 +199,7 @@ export function SupervisorPage() {
   const cargarOrders = () => {
     api.listOrders()
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setOrders(data)
-          setSelectedOrder((prev) => (prev ? prev : data[0].id))
-        } else {
-          setOrders([])
-        }
+        setOrders(Array.isArray(data) ? data : [])
       })
       .catch(() => setTraceError('No se pudieron cargar las órdenes'))
   }
@@ -210,24 +209,18 @@ export function SupervisorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
-    if (!selectedOrder) {
-      setFicha(null)
-      return
-    }
-    setFicha(null)
-    setTraceError('')
-    api.getFichaTrazabilidad(selectedOrder)
-      .then(setFicha)
-      .catch(() => setTraceError('No se pudo cargar la trazabilidad'))
-  }, [selectedOrder])
-
   return (
     <>
       {modoTv && <ModoTv datos={turno.datos} onSalir={salirTv} />}
       <PanelLayout vista={vista} onVista={irAVista} onModoTv={() => setModoTv(true)}>
-        {puesto ? (
-          <FichaPuesto codigo={puesto} onVolver={() => setParams(aqui)} />
+        {orden ? (
+          <SeguimientoDeOrden
+            id={orden}
+            onVolver={() => setParams(puesto ? { ...aqui, puesto } : aqui)}
+            onVerPuesto={verPuesto}
+          />
+        ) : puesto ? (
+          <FichaPuesto codigo={puesto} onVolver={() => setParams(aqui)} onVerOrden={verOrden} />
         ) : (
           <>
             {vista === 'vivo' && (
@@ -294,41 +287,16 @@ export function SupervisorPage() {
                   </div>
                 ) : (
                   <div data-tour-step="sv-trazabilidad" className="bg-p-tarjeta border border-p-borde rounded-[14px] p-5 sm:px-6 space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-col gap-1">
                       <h2 className="m-0 text-lg font-bold text-p-texto">
                         Trazabilidad ISO 9001
                       </h2>
-                      <span className="text-[10px] text-kavana-text-dim">eventos inmutables</span>
+                      <p className="m-0 text-sm text-p-texto2">
+                        Abre una orden para ver quién hizo qué, dónde y cuándo.
+                      </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <label htmlFor="trace-order" className="text-sm text-kavana-text-dim">
-                        Orden
-                      </label>
-                      <select
-                        id="trace-order"
-                        className="bg-kavana-surface border border-kavana-border rounded-sm px-2 py-1 text-sm"
-                        value={selectedOrder}
-                        onChange={(e) => setSelectedOrder(e.target.value)}
-                      >
-                        {orders.length === 0 && <option value="">Sin órdenes</option>}
-                        {orders.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.numero} · {o.estado}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {traceError && (
-                      <p className="text-kavana-danger text-sm">{traceError}</p>
-                    )}
-
-                    {orders.length === 0 && !traceError && (
-                      <p className="text-kavana-text-dim text-sm">Sin órdenes disponibles.</p>
-                    )}
-
-                    {selectedOrder && !traceError && ficha !== null && <FichaTrazabilidadVista ficha={ficha} />}
+                    <BuscadorOrdenes ultimas={orders} error={traceError} onVerOrden={verOrden} />
                   </div>
                 )}
               </div>
@@ -517,7 +485,11 @@ export function SupervisorPage() {
 
                 <EntregasDeLaPlanta />
                 <div id="ordenes">
-                  <OrdersManager onCambio={cargarOrders} seguimiento={turno.datos?.ordenes ?? []} />
+                  <OrdersManager
+                    onCambio={cargarOrders}
+                    onVerOrden={verOrden}
+                    seguimiento={turno.datos?.ordenes ?? []}
+                  />
                 </div>
               </div>
             )}
@@ -650,9 +622,11 @@ const inputSmCls =
 /** Gestión de órdenes (Fase A1): CRUD y máquina de estados desde la UI. */
 function OrdersManager({
   onCambio,
+  onVerOrden,
   seguimiento,
 }: {
   onCambio: () => void
+  onVerOrden: (id: string) => void
   seguimiento: SeguimientoOrden[]
 }) {
   const [orders, setOrders] = useState<OrderItem[]>([])
@@ -703,7 +677,18 @@ function OrdersManager({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const lista = filtrarOrdenes(orders, seguimiento, filtro, busqueda)
+  // Lo escrito se busca también en el servidor: las cargadas son solo las últimas 50
+  const enTodas = useBusquedaOrdenes(busqueda)
+  const conAntiguas = (f: FiltroOrdenes) => {
+    const cercanas = filtrarOrdenes(orders, seguimiento, f, busqueda)
+    const ids = new Set(cercanas.map((o) => o.id))
+    const resto = (enTodas.ordenes ?? []).filter(
+      (o) => !ids.has(o.id) && (f === 'todas' || o.estado === f),
+    )
+    return [...cercanas, ...resto]
+  }
+  const lista = conAntiguas(filtro)
+  const enOtras = busqueda.trim() ? conAntiguas('todas').length - lista.length : 0
   const cuenta = contarOrdenes(orders)
   const segPorNumero = new Map(seguimiento.map((x) => [x.numero, x]))
 
@@ -1104,7 +1089,7 @@ function OrdersManager({
           <input
             type="search"
             aria-label="Buscar órdenes"
-            placeholder="Buscar por n.º de orden, cliente, producto o puesto"
+            placeholder="N.º de orden, cliente, puesto, bobina u operario"
             value={busqueda}
             onChange={(e) => {
               setBusqueda(e.target.value)
@@ -1117,10 +1102,22 @@ function OrdersManager({
 
       {orders.length > 0 && lista.length === 0 && (
         <p className="m-0 text-sm text-p-texto2">
-          {busqueda.trim()
-            ? 'Ninguna orden encaja con lo que buscas en esta pestaña.'
-            : 'No hay órdenes en esta pestaña.'}
+          {enTodas.buscando
+            ? 'Buscando también en las antiguas…'
+            : busqueda.trim()
+              ? 'Ninguna orden encaja con lo que buscas en esta pestaña.'
+              : 'No hay órdenes en esta pestaña.'}
         </p>
+      )}
+
+      {enOtras > 0 && (
+        <button
+          type="button"
+          onClick={() => setFiltro('todas')}
+          className={`${BTN} ${BTN_NEUTRO} self-start`}
+        >
+          {enOtras === 1 ? 'Hay 1 más en otras pestañas' : `Hay ${enOtras} más en otras pestañas`}: ver todas
+        </button>
       )}
 
       <ul className="m-0 p-0 list-none flex flex-col gap-2.5">
@@ -1162,6 +1159,14 @@ function OrdersManager({
               </div>
 
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-label={`Seguimiento de ${o.numero}`}
+                  onClick={() => onVerOrden(o.id)}
+                  className={`${BTN} ${BTN_NEUTRO}`}
+                >
+                  Seguimiento
+                </button>
                 <button
                   type="button"
                   onClick={() => abrirDetalle(o)}

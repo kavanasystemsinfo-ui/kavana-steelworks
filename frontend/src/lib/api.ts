@@ -523,8 +523,21 @@ export interface EventoTraza {
   titulo: string
   detalle: string
   quien: string | null
+  turno: string
+  puesto: string | null
   cantidad: number | null
   unidad: string | null
+}
+
+/** Un puesto por el que pasa la orden, con quién trabajó en él (en orden cronológico). */
+export interface PasoOrden {
+  linea: number
+  puesto: string | null
+  nombre: string | null
+  estado: string
+  producidas: number
+  total: number
+  sesiones: SesionPuesto[]
 }
 
 export interface FichaTrazabilidad {
@@ -532,6 +545,7 @@ export interface FichaTrazabilidad {
     numero: string
     estado: string
     cliente: string | null
+    fecha_entrega: string | null
     piezas_producidas: number
     piezas_objetivo: number
     merma_kg: number
@@ -552,6 +566,7 @@ export interface FichaTrazabilidad {
     lineas: { numero: number; puesto: string | null; estado: string; producidas: number; total: number }[]
     generada_en: string
   }
+  recorrido: PasoOrden[]
   linea_tiempo: EventoTraza[]
   categorias: CategoriaTraza[]
 }
@@ -776,6 +791,8 @@ export interface EventoSesion {
 export interface SesionPuesto {
   operario: string
   orden: string
+  orden_id: string
+  turno: string
   linea: number
   inicio: string
   fin: string
@@ -1017,8 +1034,9 @@ export const api = {
     URL.revokeObjectURL(url)
   },
 
-  listOrders(): Promise<OrderItem[]> {
-    return request('/orders')
+  /** Las últimas 50 o, con `q`, las que encajan entre todas las que ha habido. */
+  listOrders(q?: string): Promise<OrderItem[]> {
+    return request(q ? `/orders?q=${encodeURIComponent(q)}` : '/orders')
   },
 
   createOrder(data: OrderCreateIn): Promise<OrderDetailOut> {

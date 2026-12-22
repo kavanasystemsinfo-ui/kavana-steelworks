@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { crearTours } from '../lib/tours'
@@ -175,7 +175,8 @@ function fichaDe(
       generada_en: '2026-08-15T10:00:00Z',
       ...resumen,
     },
-    linea_tiempo: eventos,
+    recorrido: [],
+    linea_tiempo: eventos.map((e) => ({ turno: 'A', puesto: null, ...(e as object) })),
     categorias: ['produccion', 'calidad', 'bobina', 'parada', 'incidencia', 'estado'],
   }
 }
@@ -212,23 +213,6 @@ const traceOP1 = fichaDe('OP-DEMO-001', [
     unidad: 'kg',
   },
 ])
-
-const traceOP2 = fichaDe(
-  'OP-DEMO-002',
-  [
-    {
-      id: 'f1',
-      timestamp: '2026-08-15T14:00:00Z',
-      categoria: 'estado',
-      titulo: 'Cierre de turno',
-      detalle: 'motivo: fin de jornada',
-      quien: 'Operario Demo',
-      cantidad: null,
-      unidad: null,
-    },
-  ],
-  { kg_por_bobina: [], personas: [] },
-)
 
 function stubApi(
   opts: { orders?: unknown; trace?: Record<string, unknown>; costes?: boolean; turno?: unknown; planta?: object } = {},
@@ -289,6 +273,9 @@ function stubApi(
       return Promise.resolve({ ok: true, json: async () => informeBody })
     }
     if (url.includes('/api/v1/orders')) {
+      return Promise.resolve({ ok: true, json: async () => orders })
+    }
+    if (url.includes('/api/v1/orders?q=')) {
       return Promise.resolve({ ok: true, json: async () => orders })
     }
     if (url.includes('/api/v1/trace/orders/')) {
@@ -614,108 +601,59 @@ describe('Secciones del panel (T-194)', () => {
 })
 
 describe('Trazabilidad ISO 9001 en el panel Supervisor', () => {
-  it('carga la primera orden y muestra su ficha con el resumen y la línea de tiempo', async () => {
+  it('lista las últimas órdenes con su estado en español y abre el seguimiento de la elegida', async () => {
     stubApi({ trace: { OP1: traceOP1 } })
-
+    const user = userEvent.setup()
     renderPage()
 
-    expect(await screen.findByText('OP-DEMO-001 · active')).toBeInTheDocument()
-    const resumen = await screen.findByRole('region', { name: 'Resumen de la orden' })
+    const lista = screen.getByRole('list', { name: 'Órdenes' })
+    const fila = await within(lista).findByRole('button', { name: /OP-DEMO-001/ })
+    expect(fila).toHaveTextContent('En curso')
+    expect(within(lista).getByRole('button', { name: /OP-DEMO-002/ })).toHaveTextContent('Completada')
+
+    await user.click(fila)
+    expect(await screen.findByRole('heading', { name: /Orden OP-DEMO-001/ })).toBeInTheDocument()
+    const resumen = screen.getByRole('region', { name: 'Resumen de la orden' })
     expect(resumen).toHaveTextContent('10 de 100')
-    expect(resumen).toHaveTextContent('12,5 kg')
-    expect(screen.getByRole('region', { name: 'Bobinas de la orden' })).toHaveTextContent(
-      'Alta manual · sin verificar',
-    )
-    expect(screen.getByRole('region', { name: 'Personas que intervinieron' })).toHaveTextContent('Operario Demo')
-    expect(screen.getByText('10 uds')).toBeInTheDocument()
-    expect(screen.getByText(/bobina COIL-DEMO-001 · 12,5 kg consumidos/)).toBeInTheDocument()
+    expect(screen.getByText('Alta manual · sin verificar')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '← Volver' }))
+    expect(screen.getByRole('heading', { name: 'Trazabilidad ISO 9001' })).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 
-  it('con varias líneas aclara que las piezas terminadas son las de la última y desglosa cada línea', async () => {
-    const dosLineas = fichaDe('OP-DEMO-001', [], {
-      piezas_producidas: 0,
-      piezas_objetivo: 12,
-      lineas: [
-        { numero: 1, puesto: 'PL-220', estado: 'in_progress', producidas: 11, total: 12 },
-        { numero: 2, puesto: 'RB-1', estado: 'pending', producidas: 0, total: 12 },
-      ],
-    })
-    stubApi({ trace: { OP1: dosLineas } })
-
+  it('el buscador pregunta al servidor, que llega a las órdenes antiguas', async () => {
+    stubApi()
+    const user = userEvent.setup()
     renderPage()
+    await screen.findByRole('button', { name: /OP-DEMO-001/ })
 
-    const resumen = await screen.findByRole('region', { name: 'Resumen de la orden' })
-    expect(resumen).toHaveTextContent('Piezas terminadas')
-    expect(resumen).toHaveTextContent('0 de 12')
-    expect(resumen).toHaveTextContent('las de la última línea')
-    const lineas = screen.getByRole('region', { name: 'Líneas de la orden' })
-    expect(lineas).toHaveTextContent('Línea 1 · PL-220')
-    expect(lineas).toHaveTextContent('en curso')
-    expect(lineas).toHaveTextContent('11 de 12')
-    expect(lineas).toHaveTextContent('Línea 2 · RB-1')
-    vi.unstubAllGlobals()
-  })
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar una orden' }), 'Gómez')
 
-  it('la línea de tiempo va de más reciente a más antiguo', async () => {
-    stubApi({ trace: { OP1: traceOP1 } })
-
-    renderPage()
-
-    const lineaTiempo = await screen.findByRole('region', { name: 'Línea de tiempo' })
-    const titulos = Array.from(lineaTiempo.querySelectorAll('li p:first-child')).map((p) => p.textContent)
-    expect(titulos).toEqual([
-      'Línea terminada',
-      'Producción',
-      'Bobina COIL-DEMO-001 dada de alta a mano',
+    expect(await screen.findByText('2 órdenes encontradas.')).toBeInTheDocument()
+    const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]))
+    expect(urls.filter((u) => u.includes('/orders?q='))).toEqual([
+      expect.stringContaining('/orders?q=G%C3%B3mez'),
     ])
     vi.unstubAllGlobals()
   })
 
-  it('filtrar por categoría deja solo esos eventos y Todo los devuelve', async () => {
-    stubApi({ trace: { OP1: traceOP1 } })
-
-    renderPage()
-
-    await screen.findByText('Línea terminada')
-    fireEvent.click(screen.getByRole('button', { name: /Bobinas \(1\)/ }))
-    expect(screen.getByText('Bobina COIL-DEMO-001 dada de alta a mano')).toBeInTheDocument()
-    expect(screen.queryByText('Línea terminada')).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /Todo \(3\)/ }))
-    expect(screen.getByText('Línea terminada')).toBeInTheDocument()
-    vi.unstubAllGlobals()
-  })
-
-  it('al cambiar de orden carga la ficha de la nueva orden', async () => {
-    stubApi({ trace: { OP1: traceOP1, OP2: traceOP2 } })
-
-    renderPage()
-
-    await screen.findByText('Línea terminada')
-    fireEvent.change(screen.getByLabelText('Orden'), { target: { value: 'OP2' } })
-
-    expect(await screen.findByText('Cierre de turno')).toBeInTheDocument()
-    expect(screen.queryByText('Línea terminada')).not.toBeInTheDocument()
-    expect(screen.getByText(/fin de jornada/)).toBeInTheDocument()
-    vi.unstubAllGlobals()
-  })
-
-  it('orden sin eventos muestra mensaje vacío, no inventa eventos', async () => {
-    stubApi({ trace: { OP1: fichaDe('OP-DEMO-001', [], { kg_por_bobina: [], personas: [] }) } })
-
-    renderPage()
-
-    expect(await screen.findByText('Sin eventos de trazabilidad para esta orden.')).toBeInTheDocument()
-    vi.unstubAllGlobals()
-  })
-
-  it('sin órdenes muestra aviso y no intenta cargar traza', async () => {
+  it('sin órdenes lo dice y no intenta cargar ninguna', async () => {
     stubApi({ orders: [] })
-
     renderPage()
-
     expect(await screen.findByText('Sin órdenes disponibles.')).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('desde Órdenes se abre el seguimiento y Volver deja en Órdenes', async () => {
+    stubApi({ trace: { OP1: traceOP1 } })
+    const user = userEvent.setup()
+    renderPage('/supervisor?vista=ordenes')
+
+    await user.click(await screen.findByRole('button', { name: 'Seguimiento de OP-DEMO-001' }))
+    await screen.findByRole('heading', { name: /Orden OP-DEMO-001/ })
+    await user.click(screen.getByRole('button', { name: '← Volver' }))
+    expect(screen.getByRole('heading', { name: 'Órdenes' })).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 })
@@ -1112,7 +1050,7 @@ describe('Órdenes: pestañas, buscador y filas con avance (T-194)', () => {
 
   it('el buscador encuentra por cliente sin importar tildes y dice cuando no hay nada', async () => {
     const user = userEvent.setup()
-    stubConRutas({ '/api/v1/orders': ordenes }, { turno: turnoConOrdenes })
+    stubConRutas({ '/api/v1/orders?q=': [], '/api/v1/orders': ordenes }, { turno: turnoConOrdenes })
     renderPage('/supervisor?vista=ordenes')
 
     await screen.findByText('OP-A')
@@ -1122,7 +1060,24 @@ describe('Órdenes: pestañas, buscador y filas con avance (T-194)', () => {
 
     await user.clear(screen.getByRole('searchbox', { name: 'Buscar órdenes' }))
     await user.type(screen.getByRole('searchbox', { name: 'Buscar órdenes' }), 'zzzz')
-    expect(screen.getByText(/Ninguna orden encaja/)).toBeInTheDocument()
+    expect(await screen.findByText(/Ninguna orden encaja/)).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('una orden antigua que ya no está entre las cargadas también se encuentra', async () => {
+    const user = userEvent.setup()
+    const antigua = orden('z', 'OP-VIEJA', 'completed', 'Talleres Pérez')
+    stubConRutas(
+      { '/api/v1/orders?q=': [antigua], '/api/v1/orders': ordenes },
+      { turno: turnoConOrdenes },
+    )
+    renderPage('/supervisor?vista=ordenes')
+    await screen.findByText('OP-A')
+
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar órdenes' }), 'vieja')
+    // Está completada y la pestaña abierta es En curso: lo dice y lleva a verla
+    await user.click(await screen.findByRole('button', { name: /Hay 1 más en otras pestañas/ }))
+    expect(screen.getByText('OP-VIEJA')).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 

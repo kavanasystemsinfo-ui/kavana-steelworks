@@ -149,67 +149,86 @@ function FilaEvento({ e }: { e: EventoSesion }) {
   )
 }
 
+/** Registros de una sesión, uno por fila. También la usa el seguimiento de la orden. */
+export function TablaRegistros({ operario, eventos }: { operario: string; eventos: EventoSesion[] }) {
+  return (
+    <div className="overflow-x-auto border-t border-p-linea bg-p-fondo px-4 py-2">
+      <table
+        className="w-full text-sm border-collapse"
+        aria-label={`Registros de la sesión de ${operario}`}
+      >
+        <thead>
+          <tr className="text-left text-xs uppercase tracking-wide text-p-etiqueta">
+            <th className="py-1.5 pr-3 font-semibold">Hora</th>
+            <th className="py-1.5 pr-3 font-semibold">Qué</th>
+            <th className="py-1.5 pr-3 font-semibold text-right">Cantidad</th>
+            <th className="py-1.5 font-semibold">Bobina</th>
+          </tr>
+        </thead>
+        <tbody>
+          {eventos.map((e, i) => (
+            <FilaEvento key={`${e.hora}-${i}`} e={e} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function Sesion({
   s,
   abierta,
   onAlternar,
+  onVerOrden,
 }: {
   s: SesionPuesto
   abierta: boolean
   onAlternar: () => void
+  onVerOrden?: (id: string) => void
 }) {
   return (
     <li className="border border-p-borde rounded-[10px] overflow-hidden">
-      <button
-        type="button"
-        aria-expanded={abierta}
-        onClick={onAlternar}
-        className="w-full text-left bg-p-tarjeta px-4 py-3 cursor-pointer grid grid-cols-1 sm:grid-cols-[1.4fr_1fr_1fr_1fr] gap-x-4 gap-y-1 items-center hover:bg-p-linea"
-      >
-        <span className="min-w-0">
-          <span className="block font-bold text-p-texto truncate">{s.operario}</span>
-          <span className="block text-[13px] text-p-texto2">
-            {diaYHora(s.inicio)} – {horaPlanta(s.fin)} · {fmtDuracion(s.minutos)}
+      <div className="flex flex-wrap items-stretch bg-p-tarjeta">
+        <button
+          type="button"
+          aria-expanded={abierta}
+          onClick={onAlternar}
+          className="flex-[1_1_280px] min-w-0 text-left bg-p-tarjeta px-4 py-3 cursor-pointer grid grid-cols-1 sm:grid-cols-[1.4fr_1fr_1fr_1fr] gap-x-4 gap-y-1 items-center hover:bg-p-linea"
+        >
+          <span className="min-w-0">
+            <span className="block font-bold text-p-texto truncate">{s.operario}</span>
+            <span className="block text-[13px] text-p-texto2">
+              Turno {s.turno} · {diaYHora(s.inicio)} – {horaPlanta(s.fin)} · {fmtDuracion(s.minutos)}
+            </span>
           </span>
-        </span>
-        <span className="text-sm">
-          <span className="block text-p-etiqueta text-xs">Orden</span>
-          {s.orden} · línea {s.linea}
-        </span>
-        <span className="text-sm">
-          <span className="block text-p-etiqueta text-xs">Hizo</span>
-          <strong>{fmtNum(s.piezas)}</strong> piezas
-          {s.chatarra_kg > 0 && (
-            <span className="text-p-aviso"> · {fmtNum(s.chatarra_kg, 1)} kg de chatarra</span>
-          )}
-        </span>
-        <span className="text-sm">
-          <span className="block text-p-etiqueta text-xs">Bobinas</span>
-          {s.bobinas.length ? s.bobinas.join(', ') : 'Sin bobina registrada'}
-        </span>
-      </button>
-      {abierta && (
-        <div className="overflow-x-auto border-t border-p-linea bg-p-fondo px-4 py-2">
-          <table
-            className="w-full text-sm border-collapse"
-            aria-label={`Registros de la sesión de ${s.operario}`}
+          <span className="text-sm">
+            <span className="block text-p-etiqueta text-xs">Orden</span>
+            {s.orden} · línea {s.linea}
+          </span>
+          <span className="text-sm">
+            <span className="block text-p-etiqueta text-xs">Hizo</span>
+            <strong>{fmtNum(s.piezas)}</strong> piezas
+            {s.chatarra_kg > 0 && (
+              <span className="text-p-aviso"> · {fmtNum(s.chatarra_kg, 1)} kg de chatarra</span>
+            )}
+          </span>
+          <span className="text-sm min-w-0 [overflow-wrap:anywhere]">
+            <span className="block text-p-etiqueta text-xs">Bobinas</span>
+            {s.bobinas.length ? s.bobinas.join(', ') : 'Sin bobina registrada'}
+          </span>
+        </button>
+        {onVerOrden && (
+          <button
+            type="button"
+            aria-label={`Seguir la orden ${s.orden}`}
+            onClick={() => onVerOrden(s.orden_id)}
+            className="min-h-[44px] px-4 text-[13px] text-p-texto2 underline cursor-pointer hover:text-p-texto hover:bg-p-linea"
           >
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-p-etiqueta">
-                <th className="py-1.5 pr-3 font-semibold">Hora</th>
-                <th className="py-1.5 pr-3 font-semibold">Qué</th>
-                <th className="py-1.5 pr-3 font-semibold text-right">Cantidad</th>
-                <th className="py-1.5 font-semibold">Bobina</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.eventos.map((e, i) => (
-                <FilaEvento key={`${e.hora}-${i}`} e={e} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            Seguir la orden
+          </button>
+        )}
+      </div>
+      {abierta && <TablaRegistros operario={s.operario} eventos={s.eventos} />}
     </li>
   )
 }
@@ -217,7 +236,15 @@ function Sesion({
 /** Ficha de un puesto: cómo va, por qué y, sobre todo, qué ha hecho cada
  *  operario en él (sesiones con hora, cantidad y bobina). Sin euros.
  */
-export function FichaPuesto({ codigo, onVolver }: { codigo: string; onVolver: () => void }) {
+export function FichaPuesto({
+  codigo,
+  onVolver,
+  onVerOrden,
+}: {
+  codigo: string
+  onVolver: () => void
+  onVerOrden?: (id: string) => void
+}) {
   const [periodo, setPeriodo] = useState<PeriodoPlanta>('hoy')
   const [ficha, setFicha] = useState<Ficha | null>(null)
   const [error, setError] = useState('')
@@ -397,6 +424,7 @@ export function FichaPuesto({ codigo, onVolver }: { codigo: string; onVolver: ()
                 key={`${s.inicio}-${i}`}
                 s={s}
                 abierta={abiertas.has(i)}
+                onVerOrden={onVerOrden}
                 onAlternar={() =>
                   setAbiertas((prev) => {
                     const sig = new Set(prev)

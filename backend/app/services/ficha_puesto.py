@@ -25,6 +25,8 @@ from app.services.panel_planta import _medir, ventana_periodo
 from app.services.panel_turno import _utc
 from app.services.paradas import paradas_en
 from app.services.puestos import estado_puestos
+from app.services.shifts import turno_desde
+from app.services.textos_demo import sin_marca_demo
 
 HUECO_SESION = timedelta(hours=4)
 # El registro de trazabilidad y el autocontrol se guardan casi a la vez
@@ -55,7 +57,7 @@ def _evento(log: ProductionLog) -> dict:
         "cantidad": float(log.quantity or 0),
         "bobina": meta.get("activeCoilCode"),
         "kg_material": round(float(consumo), 1) if consumo else None,
-        "nota": meta.get("observaciones"),
+        "nota": sin_marca_demo(meta.get("observaciones")),
     }
 
 
@@ -123,7 +125,14 @@ def sesiones_de_puesto(db: Session, tenant_id: uuid.UUID, puesto: str, desde, ha
         .order_by(ProductionLog.timestamp.asc(), ProductionLog.created_at.asc())
     ).all()
 
-    controles = _controles(db, tenant_id, puesto, desde, hasta)
+    return agrupar_sesiones(filas, _controles(db, tenant_id, puesto, desde, hasta))
+
+
+def agrupar_sesiones(filas, controles: list[QualityRecord]) -> list[dict]:
+    """Agrupa (registro, nº de orden, nº de línea), ya ordenados por hora, en sesiones.
+
+    La usan la ficha del puesto y el seguimiento de la orden. La más reciente primero.
+    """
     sesiones: list[dict] = []
     actual: dict | None = None
     for log, numero_orden, linea_numero in filas:
@@ -140,6 +149,8 @@ def sesiones_de_puesto(db: Session, tenant_id: uuid.UUID, puesto: str, desde, ha
                 "_ultimo": ts,
                 "operario": log.operator.name if log.operator else "Sin operario",
                 "orden": numero_orden,
+                "orden_id": str(log.order_id),
+                "turno": turno_desde(ts),
                 "linea": linea_numero,
                 "inicio": ts.isoformat(),
                 "fin": ts.isoformat(),
