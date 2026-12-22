@@ -495,7 +495,10 @@ describe('Autocontrol de calidad (spec 04)', () => {
     renderPage()
     await vincularBobina(user)
 
-    expect(await screen.findByText('Autocontrol de calidad')).toBeInTheDocument()
+    // El panel solo enseña el botón; los controles salen en la ventana
+    const abrir = await screen.findByRole('button', { name: /autocontrol de calidad/i })
+    expect(screen.queryByLabelText(/Largo Total/)).not.toBeInTheDocument()
+    await user.click(abrir)
     expect(screen.getByLabelText(/Largo Total/)).toBeInTheDocument()
     expect(screen.getByLabelText(/Espesor/)).toBeInTheDocument()
     expect(
@@ -591,7 +594,8 @@ describe('Autocontrol de calidad (spec 04)', () => {
     })
     await vincularBobina(user)
 
-    const largo = await screen.findByLabelText(/Largo Total/)
+    await user.click(await screen.findByRole('button', { name: /autocontrol de calidad/i }))
+    const largo = screen.getByLabelText(/Largo Total/)
     await user.type(largo, '1990')
     await user.click(
       screen.getByRole('button', { name: 'Aprobar Acabado superficial' }),
@@ -601,6 +605,7 @@ describe('Autocontrol de calidad (spec 04)', () => {
     await user.click(screen.getByRole('button', { name: /registrar autocontrol/i }))
 
     expect(await screen.findByText(/Aprobado/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /autocontrol/i })).not.toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 
@@ -670,7 +675,8 @@ describe('Autocontrol de calidad (spec 04)', () => {
     renderPage()
     await vincularBobina(user)
 
-    const largo = await screen.findByLabelText(/Largo Total/)
+    await user.click(await screen.findByRole('button', { name: /autocontrol de calidad/i }))
+    const largo = screen.getByLabelText(/Largo Total/)
     await user.type(largo, '9999')
     await user.click(
       screen.getByRole('button', { name: 'Rechazar Acabado superficial' }),
