@@ -59,6 +59,20 @@ PlantaReadDep = Annotated[
 ]
 
 
+DETALLE_DEMO = "En la demo pública no se puede cambiar esto: lo usan los demás visitantes"
+
+
+def _es_demo(db: Session, tenant_id: uuid.UUID) -> bool:
+    tenant = db.get(Tenant, tenant_id)
+    return tenant is not None and tenant.slug in auth_service.SLUGS_DEMO
+
+
+def _proteger_acceso_demo(db: Session, user: User) -> None:
+    """Las cuentas de la demo son compartidas: sin ellas nadie más puede entrar (T-198)."""
+    if user.email.endswith("@demo.local") and _es_demo(db, user.tenant_id):
+        raise HTTPException(status_code=403, detail=DETALLE_DEMO)
+
+
 # ── Schemas ─────────────────────────────────────────────────────────────────
 
 
@@ -221,6 +235,14 @@ def update_tenant(body: dict, db: DbDep, current_user: AdminDep):
             detail=f"Campos no editables por esta vía: {sorted(no_permitidos)}",
         )
 
+    # El acceso a la demo localiza la empresa por estos campos (el formulario los manda
+    # siempre, así que solo se rechaza si cambian)
+    if _es_demo(db, tenant.id) and any(
+        campo in body and body[campo] != getattr(tenant, campo)
+        for campo in ("name", "slug", "status")
+    ):
+        raise HTTPException(status_code=403, detail=DETALLE_DEMO)
+
     if "slug" in body and body["slug"] != tenant.slug:
         nuevo_slug = body["slug"].strip().lower()
         if not nuevo_slug:
@@ -286,6 +308,13 @@ def update_user(user_id: uuid.UUID, body: UserUpdate, db: DbDep, current_user: A
     if user is None or user.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
+    if (
+        body.password is not None
+        or (body.role is not None and body.role != user.role)
+        or (body.is_active is not None and body.is_active != user.is_active)
+    ):
+        _proteger_acceso_demo(db, user)
+
     if body.role is not None:
         if body.role not in ("operator", "supervisor", "materials", "admin"):
             raise HTTPException(status_code=400, detail=f"Rol inválido: {body.role}")
@@ -318,6 +347,7 @@ def deactivate_user(user_id: uuid.UUID, db: DbDep, current_user: AdminDep):
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     if user.id == current_user.id:
         raise HTTPException(status_code=400, detail="No puedes desactivar tu propio usuario")
+    _proteger_acceso_demo(db, user)
     user.is_active = False
     db.commit()
     db.refresh(user)

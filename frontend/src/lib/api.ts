@@ -636,6 +636,8 @@ export interface PanelTurno {
   /** null = ningún puesto con orden tiene ritmo nominal: no hay plan. */
   plan_turno: number | null
   plan_ahora: number | null
+  /** Plan acumulado a lo largo del turno, el mismo que da plan_ahora. */
+  plan_serie?: { minuto: number; piezas: number }[]
   prevision_cierre: number | null
   serie: { minuto: number; piezas: number }[]
   eficiencia: {

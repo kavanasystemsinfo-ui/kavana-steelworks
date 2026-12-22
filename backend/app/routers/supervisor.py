@@ -128,10 +128,15 @@ def get_turno(
 ):
     """Vista Turno del panel: plan, previsión, paradas, puestos, órdenes y pendientes."""
     from app.services.cache import cached_call
-    from app.services.panel_turno import resumen_turno
+    from app.services.panel_turno import momento_de_la_demo, resumen_turno
 
     return cached_call(
-        current_user.tenant_id, "turno", (), lambda: resumen_turno(db, current_user.tenant_id)
+        current_user.tenant_id,
+        "turno",
+        (),
+        lambda: resumen_turno(
+            db, current_user.tenant_id, momento_de_la_demo(db, current_user.tenant_id)
+        ),
     )
 
 

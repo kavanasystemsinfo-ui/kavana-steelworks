@@ -23,7 +23,7 @@ de inventar un objetivo.
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -101,6 +101,27 @@ def _minutos(desde: datetime, hasta: datetime) -> float:
 
 def _pct(parte: float, total: float) -> float | None:
     return round(parte / total * 100, 1) if total > 0 else None
+
+
+def momento_de_la_demo(db: Session, tenant_id: uuid.UUID) -> datetime | None:
+    """Hora que debe enseñar el panel mientras la demo registra las horas dormidas (T-198).
+
+    La del último registro: la planta tal como estaba entonces, y va avanzando con el
+    relleno. Con la hora actual saldría un turno entero a cero. None fuera de ese rato.
+    """
+    from app.services.auth import SLUGS_DEMO
+    from app.services.simulador import poniendo_al_dia
+
+    if not poniendo_al_dia() or not en_horario_laboral(datetime.now(UTC)):
+        return None
+    tenant = db.get(Tenant, tenant_id)
+    if tenant is None or tenant.slug not in SLUGS_DEMO:
+        return None
+    return db.scalar(
+        select(func.max(ProductionLog.timestamp)).where(
+            ProductionLog.tenant_id == tenant_id, ProductionLog.action == "produce"
+        )
+    )
 
 
 def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = None) -> dict:
@@ -228,6 +249,7 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
     plan_hora = 0.0  # ritmo nominal sumado de los puestos que tienen trabajo
     plan_turno_f = 0.0
     plan_ahora_f = 0.0
+    planes: list[tuple[float, float]] = []  # (ritmo, piezas del plan) de cada puesto
     planificados = 0
     for p in monitor:
         ws = puestos_db.get(p["code"])
@@ -276,6 +298,7 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
                 plan_hora += r
                 plan_turno_f += plan_puesto
                 plan_ahora_f += min(r * transcurrido / 60, plan_puesto)
+                planes.append((r, plan_puesto))
                 planificados += 1
         puestos.append(
             {
@@ -310,6 +333,12 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
         plan_ahora = round(plan_ahora_f)
     else:
         plan_turno = plan_ahora = None
+    # El plan que dibuja la gráfica es el mismo de la tarjeta: cada puesto a su ritmo hasta
+    # acabar lo que tiene. Una recta hasta el total decía otra cosa a la misma hora (T-198)
+    plan_serie = [
+        {"minuto": m, "piezas": round(sum(min(r * m / 60, tope) for r, tope in planes), 1)}
+        for m in range(0, DURACION_TURNO_MIN + 1, TRAMO_SERIE_MIN)
+    ] if planes else []
     # Con menos de 30 min de turno el ritmo de la última hora no dice nada todavía
     prevision = round(prevision_f) if transcurrido >= 30 else None
     if prevision is not None and plan_turno is not None:
@@ -478,6 +507,7 @@ def resumen_turno(db: Session, tenant_id: uuid.UUID, ahora: datetime | None = No
         "piezas": round(piezas),
         "plan_turno": plan_turno,
         "plan_ahora": plan_ahora,
+        "plan_serie": plan_serie,
         "prevision_cierre": prevision,
         "serie": serie,
         "eficiencia": eficiencia,

@@ -8,7 +8,7 @@ const DER = 24
 const ARR = 24
 const ABA = 264
 
-/** ¿Llego al plan del turno? Piezas acumuladas (negro), plan lineal (azul
+/** ¿Llego al plan del turno? Piezas acumuladas (negro), plan (azul
  *  discontinuo) y previsión de cierre al ritmo de la última hora (gris
  *  punteado), con la raya de "ahora". Sin librerías, en SVG.
  */
@@ -18,6 +18,7 @@ export function GraficoTurno({
   horaInicio,
   transcurridoMin,
   planTurno,
+  planSerie,
   prevision,
 }: {
   serie: { minuto: number; piezas: number }[]
@@ -26,6 +27,8 @@ export function GraficoTurno({
   horaInicio: number
   transcurridoMin: number
   planTurno: number | null
+  /** Plan acumulado por tramos; sin él se dibuja una recta hasta el total. */
+  planSerie?: { minuto: number; piezas: number }[]
   prevision: number | null
 }) {
   const actual = serie.length ? serie[serie.length - 1].piezas : 0
@@ -35,6 +38,13 @@ export function GraficoTurno({
   const divisiones = [0, 1, 2, 3, 4].map((k) => (tope / 1.08) * (k / 4))
   const horas = Array.from({ length: duracionMin / 60 + 1 }, (_, i) => i)
   const ahoraX = x(transcurridoMin)
+
+  const plan = planSerie?.length
+    ? planSerie
+    : [
+        { minuto: 0, piezas: 0 },
+        { minuto: duracionMin, piezas: planTurno ?? 0 },
+      ]
 
   const descripcion =
     `Piezas buenas acumuladas: ${fmtNum(actual)}` +
@@ -64,11 +74,10 @@ export function GraficoTurno({
         </text>
       ))}
       {planTurno != null && (
-        <line
-          x1={x(0)}
-          y1={y(0)}
-          x2={x(duracionMin)}
-          y2={y(planTurno)}
+        <polyline
+          data-testid="linea-plan"
+          points={plan.map((p) => `${x(p.minuto)},${y(p.piezas)}`).join(' ')}
+          fill="none"
           stroke={COLORES.plan}
           strokeWidth="2"
           strokeDasharray="7 5"

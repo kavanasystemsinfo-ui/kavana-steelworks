@@ -105,9 +105,18 @@ def costes_por_orden(db: Session, tenant_id: uuid.UUID) -> list[dict]:
         m.id: m for m in db.scalars(select(Material).where(Material.tenant_id == tenant_id))
     }
 
+    # Todas las líneas de una vez: una consulta por orden costaba 12 s en producción (T-198)
+    lineas_de: dict[uuid.UUID, list[OrderLine]] = {}
+    for linea in db.scalars(
+        select(OrderLine)
+        .join(Order, Order.id == OrderLine.order_id)
+        .where(Order.tenant_id == tenant_id, Order.estado.in_(ESTADOS_CON_COSTE))
+    ):
+        lineas_de.setdefault(linea.order_id, []).append(linea)
+
     resultado = []
     for orden in ordenes:
-        lineas = db.scalars(select(OrderLine).where(OrderLine.order_id == orden.id)).all()
+        lineas = lineas_de.get(orden.id, [])
         real_material = mano_obra = real_total = scrap_kg = scrap_coste = Decimal("0")
         estimado: Decimal | None = None
         real_material_con_estimado = Decimal("0")
