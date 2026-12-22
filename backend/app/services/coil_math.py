@@ -4,8 +4,8 @@ El operario mide los MILÍMETROS DE RADIO de la bobina con un metro y el
 sistema convierte a kg restantes. Es la fórmula verificada por Jorge en
 fábrica (legacy "Magic Wand", feature de CoilCalculator).
 
-Densidad Calibrada Kavana = 7.7807 kg/dm³ (Decisión 92): compensa el factor
-de bobinado/recubrimiento y coincide con las básculas de planta.
+Densidad Calibrada Kavana = 7.7807 kg/dm³ (Decisión 92): busca compensar el
+factor de bobinado/recubrimiento. Valor de partida, sin contrastar con básculas.
 """
 
 import math

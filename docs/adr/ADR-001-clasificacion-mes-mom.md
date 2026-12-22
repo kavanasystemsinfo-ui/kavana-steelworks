@@ -35,8 +35,9 @@ actividades. Este sistema implementa las cuatro:
 Además incorpora dos capacidades que exceden el MES de catálogo:
 
 1. **Reconciliación industrial**: motor de consumo físico (geometría x densidad
-   calibrada 7.7807 kg/dm³) que hace coincidir los kilos declarados con las
-   básculas reales de planta.
+   efectiva, 7.7807 kg/dm³ por defecto) que calcula los kilos consumidos para
+   compararlos con los declarados. Esa densidad es un valor de partida, sin
+   contrastar con básculas de planta.
 2. **Coste real vs estimado**: cálculo de coste por orden con consumo real de
    material, merma y horas, cerrando el lazo entre ejecución y rentabilidad.
 
