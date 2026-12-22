@@ -1352,45 +1352,35 @@ export function OperarioPage() {
               </div>
             </form>
           )}
-        </div>
 
-        {/* Derecha: bobina montada, paradas, autocontrol, incidencias y jornada */}
-        <div className="space-y-4">
-          {/* Autocontrol de calidad (spec 04): no bloquea; se rellena en su ventana */}
-          {puedeProducir && puedeAutocontrol && (
-            <BotonAutocontrol
-              estado={estadoControl}
-              ultimo={ultimoControl}
-              onAbrir={() => setAutocontrolAbierto(true)}
-            />
-          )}
-
+          {/* Bajo el teclado: el material de lo que se está produciendo */}
           {vinculada && (
-            <section aria-label="Bobina montada" className="bg-p-tarjeta border border-p-borde border-t-4 border-t-kavana-orange rounded-2xl p-5 space-y-3">
-              <div className="flex items-center gap-2">
+            <section aria-label="Bobina montada" className="bg-p-tarjeta border border-p-borde border-t-4 border-t-kavana-orange rounded-2xl px-5 py-4 space-y-3">
+              <div className="flex flex-wrap items-baseline gap-x-3">
                 <h2 className="text-lg font-bold">Bobina montada</h2>
-                <span className="flex-1" />
-                <span className="mono-data text-sm text-p-texto2">{scan?.coil_id ?? `COIL-${coilId}`}</span>
-              </div>
-              {ficha?.bobina && (
-                <>
-                  <p className="flex flex-wrap items-baseline gap-x-3">
-                    <span className="text-3xl font-extrabold">≈ {Math.round(ficha.bobina.kg).toLocaleString('es-ES')} kg</span>
+                {ficha?.bobina && (
+                  <>
+                    <span className="text-2xl font-extrabold">≈ {Math.round(ficha.bobina.kg).toLocaleString('es-ES')} kg</span>
                     {ficha.bobina.piezas_estimadas !== null && (
-                      <span className="text-base text-p-texto2">
+                      <span className="text-sm text-p-texto2">
                         dan para ≈ {ficha.bobina.piezas_estimadas.toLocaleString('es-ES')} piezas
                       </span>
                     )}
-                  </p>
-                  <div className="h-2.5 rounded-full bg-p-linea">
-                    <div
-                      className="h-2.5 rounded-full bg-p-plan"
-                      style={{ width: `${Math.min(100, Math.max(0, (ficha.bobina.kg / (ficha.bobina.kg_inicial || 1)) * 100))}%` }}
-                    />
-                  </div>
-                </>
+                  </>
+                )}
+                <span className="flex-1" />
+                <span className="mono-data text-xs text-p-texto2">{scan?.coil_id ?? `COIL-${coilId}`}</span>
+              </div>
+              {ficha?.bobina && (
+                <div className="h-2 rounded-full bg-p-linea">
+                  <div
+                    className="h-2 rounded-full bg-p-plan"
+                    style={{ width: `${Math.min(100, Math.max(0, (ficha.bobina.kg / (ficha.bobina.kg_inicial || 1)) * 100))}%` }}
+                  />
+                </div>
               )}
-              <details className="rounded-xl border border-p-borde px-4 py-3">
+              <div className="flex flex-wrap items-start gap-3">
+              <details className="min-w-[16rem] flex-1 rounded-xl border border-p-borde px-4 py-3">
                 <summary className="cursor-pointer text-sm font-semibold">Fin de bobina o retirar pico</summary>
                 <div className="mt-3 space-y-3">
           {/* Fin de bobina: medir la carne en su propia ventana (legacy CoilCalculator) */}
@@ -1438,11 +1428,24 @@ export function OperarioPage() {
               </details>
               <button
                 onClick={handleUnlink}
-                className="w-full min-h-[48px] rounded-xl border border-p-borde text-sm font-semibold hover:border-p-plan"
+                className="min-h-[48px] rounded-xl border border-p-borde px-5 text-sm font-semibold hover:border-p-plan"
               >
                 Desvincular bobina
               </button>
+              </div>
             </section>
+          )}
+        </div>
+
+        {/* Derecha: autocontrol, paradas, incidencias y jornada */}
+        <div className="space-y-4">
+          {/* Autocontrol de calidad (spec 04): no bloquea; se rellena en su ventana */}
+          {puedeProducir && puedeAutocontrol && (
+            <BotonAutocontrol
+              estado={estadoControl}
+              ultimo={ultimoControl}
+              onAbrir={() => setAutocontrolAbierto(true)}
+            />
           )}
 
           {(wsSel || ordenDetalle?.workstation_id) && (
