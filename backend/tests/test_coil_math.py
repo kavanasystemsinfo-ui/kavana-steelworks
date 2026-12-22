@@ -1,6 +1,6 @@
 """Tests TDD del port de coilMath.js (spec 01, fórmula v2 radio→kg).
 
-La fórmula fue verificada por Jorge en fábrica (legacy "Magic Wand"):
+Jorge probó la fórmula en planta contra el ERP de la fábrica (legacy "Magic Wand"):
 el operario mide los MILÍMETROS DE RADIO de la bobina con un metro y el
 sistema convierte a kg. Densidad Calibrada Kavana = 7.7807 kg/dm³ (Decisión 92).
 

@@ -1,8 +1,10 @@
 """Cálculo geométrico de bobinas: port de coilMath.js del legacy (fórmula v2).
 
 El operario mide los MILÍMETROS DE RADIO de la bobina con un metro y el
-sistema convierte a kg restantes. Es la fórmula verificada por Jorge en
-fábrica (legacy "Magic Wand", feature de CoilCalculator).
+sistema convierte a kg restantes (legacy "Magic Wand", feature de
+CoilCalculator). Fórmula investigada con IA y probada por Jorge en planta con
+su producción real: los kg cuadraban con los que daba el ERP de la fábrica.
+No se ha contrastado con báscula.
 
 Densidad Calibrada Kavana = 7.7807 kg/dm³ (Decisión 92): busca compensar el
 factor de bobinado/recubrimiento. Valor de partida, sin contrastar con básculas.
