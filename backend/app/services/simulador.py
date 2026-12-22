@@ -11,6 +11,8 @@ Solo actúa sobre el tenant demo (buscar_tenant_demo). Un tick:
    ORDENES_ACTIVAS_MIN órdenes activas, lanza una nueva copiando una
    completada (número de la secuencia real); si un material no tiene bobina
    libre, recibe una nueva igual a la última (receive_coil, con su kardex).
+   Cambio de bobina (T-212): montar una bobina distinta de la última del puesto para la
+   máquina de 10 a 20 min y queda como parada del operario (motivo ajustes).
 1. Si un puesto no tiene línea en curso, arranca la siguiente pendiente.
    Cierre de turno: la bobina usada en el turno anterior se mide (radio) y
    sigue montada; la chatarra queda en ese turno.
@@ -38,8 +40,10 @@ mismos servicios que un operario, así que stock, kardex y costes cuadran.
 import asyncio
 import hashlib
 import logging
+import math
 import random
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 
@@ -47,6 +51,7 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
+    MaterialTransaction,
     Order,
     OrderLine,
     Parada,
@@ -58,7 +63,11 @@ from app.models import (
 from app.services import cache
 from app.services.medicion import OBSERVACION_SIMULADOR, _utc
 from app.services.plazos import horas_previstas
+from app.services.production import _calcular_kg_por_pieza
+from app.services.seed_catalogo_planta import PESO_BOBINA
 from app.services.seed_planta import (
+    EMAIL_FIJO,
+    OPERARIOS,
     PIEZAS_POR_PUESTO,
     PUESTOS_ENTRADA_SIN_BOBINA,
     operario_de,
@@ -404,7 +413,8 @@ def _reponer_bobina(
     Copia la bobina MÁS PESADA del material, no la última: una bobina de prueba
     pequeña (el 21-11 entró una de 40 kg) no debe convertirse en el tamaño de
     todas las reposiciones. Con bobinas de 60 kg la perfiladora hacía 5 piezas
-    por bobina y la demo entera parecía frenada.
+    por bobina y la demo entera parecía frenada. Los flejes de la planta se piden
+    siempre con el peso de su catálogo (T-212).
     """
     from app.services.receiving import receive_coil
 
@@ -424,7 +434,7 @@ def _reponer_bobina(
         material_id=material_id,
         lote=lote,
         coil_id=codigo,
-        peso=referencia.cantidad_inicial,
+        peso=PESO_BOBINA.get(referencia.material.code, referencia.cantidad_inicial),
         width_mm=referencia.width_mm,
         thickness_mm=referencia.thickness_mm,
         coste_real=referencia.coste_por_unidad,
@@ -477,8 +487,6 @@ def _radio_para(bobina: StockItem, kg: Decimal) -> int | None:
     Inversa de peso_desde_radio_mm; al redondear hacia abajo el milímetro
     queda una merma pequeña, como en planta. None si la bobina no tiene ancho.
     """
-    import math
-
     from app.services.coil_math import DIAMETRO_INTERIOR_MM_DEFAULT
 
     if not bobina.width_mm:
@@ -706,6 +714,112 @@ def _pintura_por_lotes(
     return min(round(parados), minutos_tick)
 
 
+# Cambio de bobina en un desbobinador de un solo mandril: la línea para mientras se
+# retira el casquillo, se carga la nueva y se enhebra. De 10 a 20 min, con 15 de media
+# (fuentes en docs/ritmos-planta-estanterias.md, T-212).
+CAMBIO_BOBINA_MIN = (10, 20)
+NOTA_CAMBIO_BOBINA = "Cambio de bobina"
+
+
+def _duracion_cambio_bobina(parada_id: uuid.UUID) -> timedelta:
+    """Lo que dura un cambio de bobina: estable por parada, entre 10 y 20 min."""
+    ini, fin = CAMBIO_BOBINA_MIN
+    return timedelta(minutes=ini + parada_id.int % (fin - ini + 1))
+
+
+def _cambios_de_bobina_en_curso(
+    db: Session, tenant_id, desde: datetime, ahora: datetime
+) -> dict[str, datetime]:
+    """{puesto: fin} de los cambios de bobina que pisan el tramo; cierra los terminados."""
+    fines: dict[str, datetime] = {}
+    for p in db.scalars(
+        select(Parada).where(
+            Parada.tenant_id == tenant_id,
+            Parada.nota.startswith(NOTA_CAMBIO_BOBINA),
+            or_(Parada.fin.is_(None), Parada.fin > desde),
+        )
+    ):
+        fin = _aware(p.fin) if p.fin else _aware(p.inicio) + _duracion_cambio_bobina(p.id)
+        if p.fin is None and fin <= ahora:
+            p.fin = fin
+        fines[p.puesto] = max(fin, fines.get(p.puesto, fin))
+    db.commit()
+    return fines
+
+
+def _bobina_que_sale(db: Session, tenant_id, puesto: str, nueva: StockItem) -> StockItem | None:
+    """La última bobina montada en el puesto si hay que cambiarla por `nueva`.
+
+    None si es la misma (otra orden sigue con la bobina montada), si el puesto estrena
+    bobina o si el cambio ya se hizo y solo falta vincular.
+    """
+    ultima = db.execute(
+        select(MaterialTransaction.stock_item_id, MaterialTransaction.created_at)
+        .join(OrderLine, OrderLine.id == MaterialTransaction.linea_orden_id)
+        .where(
+            MaterialTransaction.tenant_id == tenant_id,
+            MaterialTransaction.tipo == "salida_produccion",
+            MaterialTransaction.motivo.contains("Bobina vinculada"),
+            OrderLine.workstation_id == puesto,
+        )
+        .order_by(MaterialTransaction.created_at.desc())
+        .limit(1)
+    ).first()
+    if ultima is None or ultima.stock_item_id == nueva.id:
+        return None
+    hecho = db.scalar(
+        select(Parada.id)
+        .where(
+            Parada.tenant_id == tenant_id,
+            Parada.puesto == puesto,
+            Parada.nota.startswith(NOTA_CAMBIO_BOBINA),
+            Parada.inicio >= _aware(ultima.created_at),
+        )
+        .limit(1)
+    )
+    return None if hecho else db.get(StockItem, ultima.stock_item_id)
+
+
+def _parar_por_cambio_de_bobina(
+    db: Session, tenant_id, linea: OrderLine, sale: StockItem, entra: StockItem,
+    inicio: datetime, ahora: datetime, operario: User, rng: random.Random,
+) -> datetime:
+    """Registra el cambio de bobina como parada del operario y devuelve cuándo acaba."""
+    parada = Parada(
+        id=uuid.UUID(int=rng.getrandbits(128), version=4),
+        tenant_id=tenant_id,
+        puesto=linea.workstation_id,
+        operario_id=operario.id,
+        order_id=linea.order_id,
+        line_id=linea.id,
+        motivo="ajustes",
+        nota=f"{NOTA_CAMBIO_BOBINA}: sale {sale.coil_id} y entra {entra.coil_id}",
+        inicio=inicio,
+    )
+    fin = inicio + _duracion_cambio_bobina(parada.id)
+    # Una parada abierta ocupa la pantalla entera del operario: a la cuenta con la que
+    # entran las visitas se le apunta ya con su hora de fin
+    if fin <= ahora or operario.email in EMAIL_FIJO.values():
+        parada.fin = fin
+    db.add(parada)
+    db.commit()
+    return fin
+
+
+def _kg_por_pieza(linea: OrderLine, bobina: StockItem) -> Decimal:
+    """Kilos de fleje por pieza, con la misma fórmula que record_production."""
+    material = bobina.material
+    densidad = (
+        material.density_calibrada * 1000
+        if material.density_calibrada
+        else (material.density or Decimal("7850"))
+    )
+    return _calcular_kg_por_pieza(
+        ancho_mm=bobina.width_mm, espesor_mm=bobina.thickness_mm,
+        largo_m=linea.meters_per_piece, densidad_kgm3=densidad,
+    )
+
+
 def _momento_en_tramo(
     ahora: datetime | None, minutos_tick: int, rng: random.Random
 ) -> datetime | None:
@@ -737,7 +851,8 @@ def simular_tick(
     if operario is None:
         return {"tenant": str(tenant.id), "acciones": [], "saltos": ["sin operario demo"]}
 
-    ahora_tick = _aware(ahora or datetime.now(UTC))
+    # En UTC: SQLite compara las horas como texto y con otra zona no casarían
+    ahora_tick = _aware(ahora or datetime.now(UTC)).astimezone(UTC)
     usuarios_planta: dict = {}
 
     def quien(puesto: str, momento: datetime) -> User:
@@ -787,6 +902,227 @@ def simular_tick(
             f"cierra {orden.numero} L{linea.linea_numero} con faltante "
             f"({linea.produced_quantity}/{linea.total_quantity})"
         )
+
+    def trabajar(linea: OrderLine, orden: Order, etiqueta: str, minutos: int) -> int:
+        """Trabaja los últimos `minutos` del tramo en una línea.
+
+        Devuelve los que quedan por trabajar: solo quedan si la bobina se ha acabado
+        antes de tiempo y hay que montar otra.
+        """
+        desde = ahora_tick - timedelta(minutes=minutos)
+        de_planta = linea.workstation_id in OPERARIOS
+        # En vivo y con el tramo entero, los registros llevan la hora actual
+        en_vivo = ahora is None and minutos == minutos_tick
+        momento_reg = None if en_vivo else _momento_en_tramo(ahora_tick, minutos, rng)
+        op = quien(linea.workstation_id, momento_reg or ahora_tick)
+
+        # La bobina se acabó de verdad antes de lo que cree el sistema (el
+        # desperdicio no se ve hasta medir): fin de bobina con radio 0
+        if linea.active_coil_id is not None:
+            montada = db.get(StockItem, linea.active_coil_id)
+            if montada.width_mm and _real_restante(db, montada) <= 0:
+                codigo = montada.coil_id
+                try:
+                    create_retal(
+                        db, tenant.id, op.id,
+                        stock_item_id=montada.id, radio_mm=0,
+                        order_id=orden.id, line_id=linea.id,
+                        momento=None if en_vivo else desde,
+                    )
+                    acciones.append(f"fin de bobina {codigo} en {etiqueta}")
+                except ValueError as exc:
+                    db.rollback()
+                    saltos.append(f"{etiqueta}: {exc}")
+                db.refresh(linea)
+
+        # 2. Vincular bobina FIFO del material de la línea
+        if (
+            linea.active_coil_id is None
+            and linea.material_id is not None
+            and linea.workstation_id not in sin_bobina
+        ):
+            # En el relleno, recepción y vinculación quedan justo antes de la pieza
+            # (no a la hora real): la trazabilidad no puede enseñar producción con
+            # una bobina que aún no había llegado
+            momento_vinculo = (
+                momento_reg - timedelta(minutes=1) if momento_reg is not None else None
+            )
+            bobina = _bobina_fifo(db, tenant.id, linea.material_id)
+            if bobina is None:
+                bobina = _reponer_bobina(
+                    db, tenant.id, linea.material_id, op.id, momento=momento_vinculo
+                )
+                if bobina is None:
+                    saltos.append(f"{etiqueta}: sin bobinas de su material")
+                    return 0
+                acciones.append(f"recibe {bobina.coil_id}")
+            sale = (
+                _bobina_que_sale(db, tenant.id, linea.workstation_id, bobina)
+                if de_planta
+                else None
+            )
+            if sale is not None:
+                fin = _parar_por_cambio_de_bobina(
+                    db, tenant.id, linea, sale, bobina, desde, ahora_tick,
+                    quien(linea.workstation_id, desde), rng,
+                )
+                acciones.append(f"cambio de bobina en {etiqueta}: entra {bobina.coil_id}")
+                minutos = int((ahora_tick - fin).total_seconds() // 60)
+                if minutos <= 0:
+                    return 0
+                desde, en_vivo, momento_vinculo = fin, False, fin
+                momento_reg = _momento_en_tramo(ahora_tick, minutos, rng)
+                op = quien(linea.workstation_id, momento_reg)
+            try:
+                link_coil(
+                    db, tenant.id, op.id,
+                    stock_item_id=bobina.id, order_id=orden.id, line_id=linea.id,
+                    momento=momento_vinculo,
+                )
+                acciones.append(f"vincula {bobina.coil_id} a {etiqueta}")
+            except ValueError as exc:
+                db.rollback()
+                saltos.append(f"{etiqueta}: {exc}")
+                return 0
+
+        # 3. Producir unas piezas
+        restantes = (linea.total_quantity or 0) - (linea.produced_quantity or 0)
+        if restantes <= 0:
+            return 0
+        tope = restantes
+        previa = next(
+            (ln for ln, o in lineas
+             if o.id == orden.id and ln.linea_numero == linea.linea_numero - 1),
+            None,
+        )
+        if previa is not None:
+            tope = min(tope, (previa.produced_quantity or 0) - (linea.produced_quantity or 0))
+        if tope <= 0:
+            if previa is not None and previa.estado == "completed":
+                cerrar_corto(linea, orden)
+            else:
+                saltos.append(f"{etiqueta}: esperando piezas del paso anterior")
+            return 0
+        ritmo = ritmos.get(linea.workstation_id)
+        acaba_bobina = False
+        trabajados = minutos
+        if ritmo:
+            # Con ritmo nominal: entre el 80 % y el 100 % de lo que el puesto
+            # haría en el intervalo del tick (una planta real no va al 100 %)
+            esperado = ritmo * Decimal(minutos) / 60
+            factor = Decimal(str(round(rng.uniform(0.8, 1.0), 2)))
+            objetivo = max((esperado * factor).quantize(Decimal("1")), Decimal("1"))
+            piezas = min(objetivo, tope)
+            # La bobina montada da para menos: se acaba, se cambia y se sigue
+            if de_planta and linea.active_coil_id is not None:
+                montada = db.get(StockItem, linea.active_coil_id)
+                kg_pieza = _kg_por_pieza(linea, montada)
+                if kg_pieza > 0:
+                    caben = (_real_restante(db, montada) / kg_pieza).quantize(
+                        Decimal("1"), rounding=ROUND_DOWN
+                    )
+                    if caben < piezas:
+                        piezas, acaba_bobina = max(caben, Decimal("0")), True
+            if acaba_bobina:
+                trabajados = min(math.ceil(minutos * piezas / objetivo), minutos)
+                en_vivo = False
+                momento_reg = desde + timedelta(minutes=trabajados)
+                op = quien(linea.workstation_id, momento_reg)
+            # Si la línea acaba o espera piezas del paso anterior, solo cuenta el tiempo trabajado
+            horas = max(
+                (Decimal(minutos) / 60 * piezas / objetivo).quantize(Decimal("0.01")),
+                Decimal("0.01"),
+            )
+        else:
+            piezas = min(Decimal(rng.randint(1, 4)), tope)
+            horas = (piezas * MINUTOS_POR_PIEZA / 60).quantize(Decimal("0.01"))
+        # Si la bobina no da para todas las piezas, el operario produce las
+        # que salen del resto: se reintenta con la mitad hasta una pieza. Así
+        # el fin de bobina solo deja puntas (menos de una pieza), no un resto
+        # de cientos de kilos contado como chatarra.
+        error = None
+        while piezas >= 1:
+            try:
+                record_production(
+                    db, tenant.id, op.id,
+                    order_id=orden.id, line_id=linea.id,
+                    incremental_quantity=piezas, hours_worked=horas,
+                    observaciones=OBSERVACION_SIMULADOR,
+                    ocurrido_en=momento_reg,
+                )
+                acciones.append(f"produce {piezas} uds en {etiqueta}")
+                producidas.append((linea, orden))
+                error = None
+                break
+            except ValueError as exc:
+                db.rollback()
+                error = exc
+                if not (_sin_material(exc) or _bloqueo_kilos(exc)):
+                    break
+                mitad = (piezas / 2).quantize(Decimal("1"), rounding=ROUND_DOWN)
+                if mitad >= 1:
+                    horas = max((horas * mitad / piezas).quantize(Decimal("0.01")), Decimal("0.01"))
+                piezas = mitad
+        if error is not None:
+            saltos.append(f"{etiqueta}: {error}")
+            # Bobina agotada: el operario hace "fin de bobina" (radio 0 =
+            # no queda nada; las puntas que el sistema creía que quedaban son
+            # merma). Sin ancho (perfiles en metros) no hay fórmula de radio:
+            # se desvincula. En el siguiente tick se vincula la siguiente FIFO.
+            if _sin_material(error) and linea.active_coil_id is not None:
+                codigo = linea.active_coil_code
+                try:
+                    create_retal(
+                        db, tenant.id, op.id,
+                        stock_item_id=linea.active_coil_id, radio_mm=0,
+                        order_id=orden.id, line_id=linea.id, momento=momento_reg,
+                    )
+                    acciones.append(f"fin de bobina {codigo} en {etiqueta}")
+                except ValueError:
+                    db.rollback()
+                    soltar_bobina(linea, orden, "bobina agotada")
+            elif _bloqueo_kilos(error) and linea.active_coil_id is not None:
+                # La bobina aún tiene material: el operario mide el radio real
+                # y el sobrante queda en el puesto como pico, no como chatarra.
+                # El siguiente tick vincula otra bobina y la línea sigue.
+                codigo = linea.active_coil_code
+                bobina = db.get(StockItem, linea.active_coil_id)
+                radio = _radio_para(bobina, _real_restante(db, bobina))
+                try:
+                    if radio is None:
+                        raise ValueError("sin ancho")
+                    create_retal(
+                        db, tenant.id, op.id,
+                        stock_item_id=bobina.id, radio_mm=radio,
+                        order_id=orden.id, line_id=linea.id, momento=momento_reg,
+                    )
+                    acciones.append(f"fin de bobina {codigo} en {etiqueta} (queda pico)")
+                except ValueError:
+                    db.rollback()
+                    soltar_bobina(linea, orden, "bloqueo de kilos")
+            return 0
+
+        db.refresh(linea)
+        if acaba_bobina and linea.active_coil_id is not None:
+            # Lo que queda no da para otra pieza: puntas y desperdicio, a chatarra
+            codigo = linea.active_coil_code
+            try:
+                create_retal(
+                    db, tenant.id, op.id,
+                    stock_item_id=linea.active_coil_id, radio_mm=0,
+                    order_id=orden.id, line_id=linea.id, momento=momento_reg,
+                )
+                acciones.append(f"fin de bobina {codigo} en {etiqueta}")
+            except ValueError as exc:
+                db.rollback()
+                saltos.append(f"{etiqueta}: {exc}")
+                return 0
+            db.refresh(linea)
+            return minutos - trabajados if linea.estado == "in_progress" else 0
+        # Línea terminada: la bobina queda libre para otra línea
+        if linea.estado == "completed" and linea.active_coil_id is not None:
+            soltar_bobina(linea, orden, "línea terminada")
+        return 0
 
     lineas = db.execute(
         select(OrderLine, Order)
@@ -864,6 +1200,9 @@ def simular_tick(
         db, tenant.id, quien, ahora_tick, minutos_tick, pintando
     )
 
+    desde_tick = ahora_tick - timedelta(minutes=minutos_tick)
+    cambios_bobina = _cambios_de_bobina_en_curso(db, tenant.id, desde_tick, ahora_tick)
+
     for linea, orden in lineas:
         if linea.estado != "in_progress":
             continue
@@ -877,164 +1216,17 @@ def simular_tick(
             if minutos_utiles <= 0:
                 saltos.append(f"{etiqueta}: parado por cambio de color")
                 continue
-        momento_reg = _momento_en_tramo(ahora, minutos_tick, rng)
-        op = quien(linea.workstation_id, momento_reg or ahora_tick)
-
-        # La bobina se acabó de verdad antes de lo que cree el sistema (el
-        # desperdicio no se ve hasta medir): fin de bobina con radio 0
-        if linea.active_coil_id is not None:
-            montada = db.get(StockItem, linea.active_coil_id)
-            if montada.width_mm and _real_restante(db, montada) <= 0:
-                codigo = montada.coil_id
-                try:
-                    create_retal(
-                        db, tenant.id, op.id,
-                        stock_item_id=montada.id, radio_mm=0,
-                        order_id=orden.id, line_id=linea.id, momento=momento_reg,
-                    )
-                    acciones.append(f"fin de bobina {codigo} en {etiqueta}")
-                except ValueError as exc:
-                    db.rollback()
-                    saltos.append(f"{etiqueta}: {exc}")
-                db.refresh(linea)
-
-        # 2. Vincular bobina FIFO del material de la línea
-        if (
-            linea.active_coil_id is None
-            and linea.material_id is not None
-            and linea.workstation_id not in sin_bobina
-        ):
-            # En el relleno, recepción y vinculación quedan justo antes de la pieza
-            # (no a la hora real): la trazabilidad no puede enseñar producción con
-            # una bobina que aún no había llegado
-            momento_vinculo = (
-                momento_reg - timedelta(minutes=1) if momento_reg is not None else None
+        fin_cambio = cambios_bobina.get(linea.workstation_id)
+        if fin_cambio is not None:
+            minutos_utiles = min(
+                minutos_utiles, int((ahora_tick - fin_cambio).total_seconds() // 60)
             )
-            bobina = _bobina_fifo(db, tenant.id, linea.material_id)
-            if bobina is None:
-                bobina = _reponer_bobina(
-                    db, tenant.id, linea.material_id, op.id, momento=momento_vinculo
-                )
-                if bobina is None:
-                    saltos.append(f"{etiqueta}: sin bobinas de su material")
-                    continue
-                acciones.append(f"recibe {bobina.coil_id}")
-            try:
-                link_coil(
-                    db, tenant.id, op.id,
-                    stock_item_id=bobina.id, order_id=orden.id, line_id=linea.id,
-                    momento=momento_vinculo,
-                )
-                acciones.append(f"vincula {bobina.coil_id} a {etiqueta}")
-            except ValueError as exc:
-                db.rollback()
-                saltos.append(f"{etiqueta}: {exc}")
+            if minutos_utiles <= 0:
+                saltos.append(f"{etiqueta}: parado por cambio de bobina")
                 continue
-
-        # 3. Producir unas piezas
-        restantes = (linea.total_quantity or 0) - (linea.produced_quantity or 0)
-        if restantes <= 0:
-            continue
-        tope = restantes
-        previa = next(
-            (ln for ln, o in lineas
-             if o.id == orden.id and ln.linea_numero == linea.linea_numero - 1),
-            None,
-        )
-        if previa is not None:
-            tope = min(tope, (previa.produced_quantity or 0) - (linea.produced_quantity or 0))
-        if tope <= 0:
-            if previa is not None and previa.estado == "completed":
-                cerrar_corto(linea, orden)
-            else:
-                saltos.append(f"{etiqueta}: esperando piezas del paso anterior")
-            continue
-        ritmo = ritmos.get(linea.workstation_id)
-        if ritmo:
-            # Con ritmo nominal: entre el 80 % y el 100 % de lo que el puesto
-            # haría en el intervalo del tick (una planta real no va al 100 %)
-            esperado = ritmo * Decimal(minutos_utiles) / 60
-            factor = Decimal(str(round(rng.uniform(0.8, 1.0), 2)))
-            objetivo = max((esperado * factor).quantize(Decimal("1")), Decimal("1"))
-            piezas = min(objetivo, tope)
-            # Si la línea acaba o espera piezas del paso anterior, solo cuenta el tiempo trabajado
-            horas = max(
-                (Decimal(minutos_utiles) / 60 * piezas / objetivo).quantize(Decimal("0.01")),
-                Decimal("0.01"),
-            )
-        else:
-            piezas = min(Decimal(rng.randint(1, 4)), tope)
-            horas = (piezas * MINUTOS_POR_PIEZA / 60).quantize(Decimal("0.01"))
-        # Si la bobina no da para todas las piezas, el operario produce las
-        # que salen del resto: se reintenta con la mitad hasta una pieza. Así
-        # el fin de bobina solo deja puntas (menos de una pieza), no un resto
-        # de cientos de kilos contado como chatarra.
-        error = None
-        while piezas >= 1:
-            try:
-                record_production(
-                    db, tenant.id, op.id,
-                    order_id=orden.id, line_id=linea.id,
-                    incremental_quantity=piezas, hours_worked=horas,
-                    observaciones=OBSERVACION_SIMULADOR,
-                    ocurrido_en=momento_reg,
-                )
-                acciones.append(f"produce {piezas} uds en {etiqueta}")
-                producidas.append((linea, orden))
-                error = None
-                break
-            except ValueError as exc:
-                db.rollback()
-                error = exc
-                if not (_sin_material(exc) or _bloqueo_kilos(exc)):
-                    break
-                mitad = (piezas / 2).quantize(Decimal("1"), rounding=ROUND_DOWN)
-                if mitad >= 1:
-                    horas = max((horas * mitad / piezas).quantize(Decimal("0.01")), Decimal("0.01"))
-                piezas = mitad
-        if error is not None:
-            saltos.append(f"{etiqueta}: {error}")
-            # Bobina agotada: el operario hace "fin de bobina" (radio 0 =
-            # no queda nada; las puntas que el sistema creía que quedaban son
-            # merma). Sin ancho (perfiles en metros) no hay fórmula de radio:
-            # se desvincula. En el siguiente tick se vincula la siguiente FIFO.
-            if _sin_material(error) and linea.active_coil_id is not None:
-                codigo = linea.active_coil_code
-                try:
-                    create_retal(
-                        db, tenant.id, op.id,
-                        stock_item_id=linea.active_coil_id, radio_mm=0,
-                        order_id=orden.id, line_id=linea.id, momento=momento_reg,
-                    )
-                    acciones.append(f"fin de bobina {codigo} en {etiqueta}")
-                except ValueError:
-                    db.rollback()
-                    soltar_bobina(linea, orden, "bobina agotada")
-            elif _bloqueo_kilos(error) and linea.active_coil_id is not None:
-                # La bobina aún tiene material: el operario mide el radio real
-                # y el sobrante queda en el puesto como pico, no como chatarra.
-                # El siguiente tick vincula otra bobina y la línea sigue.
-                codigo = linea.active_coil_code
-                bobina = db.get(StockItem, linea.active_coil_id)
-                radio = _radio_para(bobina, _real_restante(db, bobina))
-                try:
-                    if radio is None:
-                        raise ValueError("sin ancho")
-                    create_retal(
-                        db, tenant.id, op.id,
-                        stock_item_id=bobina.id, radio_mm=radio,
-                        order_id=orden.id, line_id=linea.id, momento=momento_reg,
-                    )
-                    acciones.append(f"fin de bobina {codigo} en {etiqueta} (queda pico)")
-                except ValueError:
-                    db.rollback()
-                    soltar_bobina(linea, orden, "bloqueo de kilos")
-            continue
-
-        # Línea terminada: la bobina queda libre para otra línea
-        db.refresh(linea)
-        if linea.estado == "completed" and linea.active_coil_id is not None:
-            soltar_bobina(linea, orden, "línea terminada")
+        # Si la bobina se acaba a mitad de tramo, se cambia y se sigue con la nueva
+        while minutos_utiles > 0:
+            minutos_utiles = trabajar(linea, orden, etiqueta, minutos_utiles)
 
     # Autocontroles de calidad (T-191): al entrar al puesto y cada 2 h. Nunca paran la planta
     db.commit()

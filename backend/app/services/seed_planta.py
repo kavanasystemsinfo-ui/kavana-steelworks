@@ -14,16 +14,24 @@ from sqlalchemy.orm import Session
 from app.models import User, Workstation, WorkstationGroup
 
 # (código, nombre, grupo, color, coste/hora, método de registro, piezas/hora nominal)
+# El ritmo nominal es el de la máquina en marcha, sin paradas. De dónde sale cada uno:
+# docs/ritmos-planta-estanterias.md (T-212).
 PUESTOS_PLANTA = [
-    ("PERF-PUN", "Perfiladora de puntales", "Perfilado", "#2980b9", "52", "quantity", "50"),
-    ("PERF-LAR", "Perfiladora de largueros", "Perfilado", "#3498db", "54", "quantity", "70"),
-    ("PERF-TRA", "Perfiladora de travesaños", "Perfilado", "#5dade2", "48", "quantity", "200"),
+    ("PERF-PUN", "Perfiladora de puntales", "Perfilado", "#2980b9", "52", "quantity", "200"),
+    ("PERF-LAR", "Perfiladora de largueros", "Perfilado", "#3498db", "54", "quantity", "180"),
+    ("PERF-TRA", "Perfiladora de travesaños", "Perfilado", "#5dade2", "48", "quantity", "360"),
     ("PRE-1", "Prensa de estampación", "Estampación", "#8e44ad", "46", "quantity", "600"),
     ("PLE-1", "Plegadora de estantes", "Doblado", "#2c3e50", "47", "quantity", "60"),
-    ("ROB-1", "Robot de soldadura de largueros", "Soldadura", "#e74c3c", "42", "timer", "70"),
+    ("ROB-1", "Robot de soldadura de largueros", "Soldadura", "#e74c3c", "42", "timer", "180"),
     ("MON-1", "Montaje de bastidores", "Montaje", "#1abc9c", "36", "quantity", "12"),
-    ("PIN-1", "Pintura epoxi en polvo", "Pintura", "#27ae60", "44", "quantity", "150"),
+    ("PIN-1", "Pintura epoxi en polvo", "Pintura", "#27ae60", "44", "quantity", "400"),
 ]
+
+# Ritmos de siembras anteriores (T-212). Un puesto que aún tiene el suyo pasa al nuevo;
+# cualquier otro valor lo ha puesto alguien y no se toca.
+RITMOS_ANTERIORES = {
+    "PERF-PUN": "50", "PERF-LAR": "70", "PERF-TRA": "200", "ROB-1": "70", "PIN-1": "150",
+}
 
 # Puestos que trabajan las piezas del paso anterior: no vinculan bobina (T-187).
 # Solo las perfiladoras, la prensa y la plegadora transforman la bobina.
@@ -33,7 +41,10 @@ PUESTOS_SIN_BOBINA = ("ROB-1", "MON-1", "PIN-1")
 PUESTOS_ENTRADA_SIN_BOBINA = ("MON-1",)
 
 # Piezas por orden según el primer puesto, cuando no son las de siempre
-PIEZAS_POR_PUESTO = {"PERF-TRA": (400, 900), "PRE-1": (500, 900), "MON-1": (40, 120)}
+PIEZAS_POR_PUESTO = {
+    "PERF-PUN": (600, 1200), "PERF-LAR": (500, 1000), "PERF-TRA": (1200, 2400),
+    "PRE-1": (500, 900), "MON-1": (40, 120),
+}
 
 # Puestos de siembras anteriores: se desactivan, no se borran
 PUESTOS_ANTIGUOS = (
@@ -145,7 +156,8 @@ def asegurar_planta_realista(db: Session, tenant_id) -> dict:
         else:
             puesto.name = nombre
             puesto.group_id = grupos[grupo].id
-            if puesto.piezas_hora_nominal is None:
+            actual, anterior = puesto.piezas_hora_nominal, RITMOS_ANTERIORES.get(code)
+            if actual is None or (anterior and actual == Decimal(anterior)):
                 puesto.piezas_hora_nominal = Decimal(ritmo)
             if not puesto.is_active:
                 puesto.is_active = True

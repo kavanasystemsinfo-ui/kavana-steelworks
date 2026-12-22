@@ -63,8 +63,10 @@ export function ListaParadas({ periodo }: { periodo: PeriodoPlanta }) {
                   <span className="font-bold text-p-texto">
                     {p.puesto} <span className="font-normal text-p-texto2">· {p.motivo}</span>
                   </span>
-                  {p.descripcion && (
-                    <span className="text-xs text-p-etiqueta truncate">{p.descripcion}</span>
+                  {(p.operario || p.descripcion) && (
+                    <span className="text-xs text-p-etiqueta">
+                      {[p.operario, p.descripcion].filter(Boolean).join(' · ')}
+                    </span>
                   )}
                 </span>
                 <span className="col-span-2 sm:col-span-1 flex sm:flex-col sm:items-end items-center gap-x-3 leading-tight">

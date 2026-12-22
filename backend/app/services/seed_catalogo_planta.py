@@ -20,17 +20,19 @@ from app.models.quality import ManufacturingModel, QualityPlanCheck
 from app.models.transaction import MaterialTransaction
 
 # (code, nombre, unidad, €/unidad, stock mínimo, ancho mm, espesor mm, peso o uds por lote)
+# El peso de cada fleje sale de su ancho: con 508 mm de mandril y 1.600 mm de diámetro
+# exterior como tope, caben unos 14 kg por mm (docs/ritmos-planta-estanterias.md, T-212).
 MATERIALES_PLANTA = [
     ("FL-PUN-20", "Fleje galvanizado 300x2,0 (puntal 80)", "kg", "1.42", "3000",
-     "300", "2.0", "5000"),
+     "300", "2.0", "4000"),
     ("FL-PUN-15", "Fleje galvanizado 220x1,5 (puntal 50)", "kg", "1.42", "2000",
-     "220", "1.5", "4000"),
+     "220", "1.5", "3000"),
     ("FL-LAR-15", "Fleje negro 360x1,5 (larguero cajón)", "kg", "1.23", "3000",
-     "360", "1.5", "5000"),
+     "360", "1.5", "4500"),
     ("FL-TRA-15", "Fleje galvanizado 120x1,5 (travesaños)", "kg", "1.42", "1500",
-     "120", "1.5", "3000"),
+     "120", "1.5", "1500"),
     ("FL-PIE-30", "Fleje galvanizado 150x3,0 (pie de bastidor)", "kg", "1.42", "1500",
-     "150", "3.0", "3000"),
+     "150", "3.0", "2000"),
     ("CH-EST-08", "Chapa galvanizada en bobina 620x0,8 (estantes)", "kg", "1.48", "2500",
      "620", "0.8", "5000"),
     # Lo que se compra hecho
@@ -39,6 +41,9 @@ MATERIALES_PLANTA = [
     ("ANCLAJE-SUELO", "Anclaje al suelo (comprado)", "uds", "0.45", "500", None, None, "3000"),
     ("KIT-TORN", "Kit de tornillería (comprado)", "uds", "1.20", "300", None, None, "2000"),
 ]
+
+# Kilos con los que se compra cada fleje
+PESO_BOBINA = {m[0]: Decimal(m[7]) for m in MATERIALES_PLANTA if m[2] == "kg"}
 
 # Lotes iniciales de cada material: (días desde la entrada, ubicación)
 LOTES_INICIALES = [(20, "ALMACEN-1"), (15, "ALMACEN-2"), (10, "ALMACEN-1")]

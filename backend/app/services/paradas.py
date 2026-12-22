@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Incidencia, Parada
+from app.models import Incidencia, Parada, User
 from app.models.parada import MOTIVOS_PARADA
 
 ESTADOS_INCIDENCIA_ABIERTA = ("abierta", "en_revision")
@@ -200,8 +200,11 @@ def listado_paradas(
     cada parada sale entera: es lo que lee el supervisor. Una parada o
     incidencia abierta no tiene fin y dura hasta `hasta`. La incidencia empieza
     al crearse y dura el tiempo que declaró quien la cerró. La más reciente
-    primero.
+    primero, cada una con el nombre de quien la registró.
     """
+    nombres = dict(
+        db.execute(select(User.id, User.name).where(User.tenant_id == tenant_id)).all()
+    )
     resultado = []
     for inc in db.scalars(
         select(Incidencia).where(Incidencia.tenant_id == tenant_id, Incidencia.created_at < hasta)
@@ -223,6 +226,7 @@ def listado_paradas(
                     "puesto": inc.puesto,
                     "motivo": TIPOS_INCIDENCIA.get(inc.tipo, "incidencia"),
                     "descripcion": inc.descripcion,
+                    "operario": nombres.get(inc.operario_id),
                     "inicio": inicio,
                     "fin": fin,
                     "minutos": minutos,
@@ -244,6 +248,7 @@ def listado_paradas(
                     "puesto": p.puesto,
                     "motivo": MOTIVOS_PARADA[p.motivo],
                     "descripcion": p.nota or "",
+                    "operario": nombres.get(p.operario_id),
                     "inicio": inicio,
                     "fin": fin,
                     "minutos": minutos,
