@@ -60,6 +60,10 @@ PlantaReadDep = Annotated[
 
 
 DETALLE_DEMO = "En la demo pública no se puede cambiar esto: lo usan los demás visitantes"
+DETALLE_PUESTO_DEMO = (
+    "En la demo pública no se pueden cambiar los puestos de la planta. "
+    "Crea uno nuevo para probarlo"
+)
 
 
 def _es_demo(db: Session, tenant_id: uuid.UUID) -> bool:
@@ -71,6 +75,16 @@ def _proteger_acceso_demo(db: Session, user: User) -> None:
     """Las cuentas de la demo son compartidas: sin ellas nadie más puede entrar (T-198)."""
     if user.email.endswith("@demo.local") and _es_demo(db, user.tenant_id):
         raise HTTPException(status_code=403, detail=DETALLE_DEMO)
+
+
+def _proteger_puesto_demo(db: Session, ws: Workstation) -> None:
+    """Los puestos de la planta simulada mueven toda la demo: sin uno, sus órdenes se
+    paran para todos (T-199). Los que crea el visitante sí se pueden cambiar."""
+    from app.services.seed_planta import PUESTOS_ANTIGUOS, PUESTOS_PLANTA
+
+    de_la_planta = {puesto[0] for puesto in PUESTOS_PLANTA} | set(PUESTOS_ANTIGUOS)
+    if ws.code in de_la_planta and _es_demo(db, ws.tenant_id):
+        raise HTTPException(status_code=403, detail=DETALLE_PUESTO_DEMO)
 
 
 # ── Schemas ─────────────────────────────────────────────────────────────────
@@ -486,6 +500,7 @@ def update_workstation(
     ws = db.get(Workstation, ws_id)
     if ws is None or ws.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Puesto no encontrado")
+    _proteger_puesto_demo(db, ws)
 
     if body.name is not None:
         ws.name = body.name.strip()
@@ -525,6 +540,7 @@ def deactivate_workstation(ws_id: uuid.UUID, db: DbDep, current_user: AdminDep):
     ws = db.get(Workstation, ws_id)
     if ws is None or ws.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Puesto no encontrado")
+    _proteger_puesto_demo(db, ws)
     ws.is_active = False
     db.commit()
     db.refresh(ws)
