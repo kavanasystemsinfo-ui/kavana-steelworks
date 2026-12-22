@@ -710,6 +710,8 @@ export interface ParadaDetalle {
   puesto: string
   motivo: string
   descripcion: string
+  /** Quien la registró. */
+  operario?: string | null
   inicio: string
   /** null mientras sigue parada. */
   fin: string | null
