@@ -420,6 +420,8 @@ const modeloDemo = {
   ],
 }
 
+const fichaDemo = { numero: 'OP-DEMO-001', modelo: 'PERFIL-DEMO-001', total: 50, hechas: 0, faltan: 50, bobina: null }
+
 function stubAutocontrol(fetchMock: ReturnType<typeof vi.fn>) {
   vi.stubGlobal('fetch', fetchMock)
 }
@@ -482,6 +484,9 @@ describe('Autocontrol de calidad (spec 04)', () => {
               { id: 'OP1', numero: 'OP-DEMO-001', estado: 'active', cliente: null, fecha_entrega: null, workstation_id: 'LINEA-1' },
             ],
           })
+        }
+        if (url.includes('/production/ficha')) {
+          return Promise.resolve({ ok: true, json: async () => fichaDemo })
         }
         if (url.includes('/api/v1/quality/models')) {
           return Promise.resolve({ ok: true, json: async () => [modeloDemo] })
@@ -557,6 +562,9 @@ describe('Autocontrol de calidad (spec 04)', () => {
             { id: 'OP1', numero: 'OP-DEMO-001', estado: 'active', cliente: null, fecha_entrega: null, workstation_id: 'LINEA-1' },
           ],
         })
+      }
+      if (url.includes('/production/ficha')) {
+        return Promise.resolve({ ok: true, json: async () => fichaDemo })
       }
       if (url.includes('/api/v1/quality/models')) {
         return Promise.resolve({ ok: true, json: async () => [modeloDemo] })
@@ -657,6 +665,9 @@ describe('Autocontrol de calidad (spec 04)', () => {
           ],
         })
       }
+      if (url.includes('/production/ficha')) {
+        return Promise.resolve({ ok: true, json: async () => fichaDemo })
+      }
       if (url.includes('/api/v1/quality/models')) {
         return Promise.resolve({ ok: true, json: async () => [modeloDemo] })
       }
@@ -686,6 +697,40 @@ describe('Autocontrol de calidad (spec 04)', () => {
     expect(
       await screen.findByText(/Rechazado \(no bloquea la producción\)/i),
     ).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('pide las medidas del modelo de la orden, no las del primero de la lista', async () => {
+    const user = userEvent.setup()
+    const otroModelo = {
+      ...modeloDemo,
+      id: 'M0',
+      code: 'OTRO-MODELO',
+      name: 'Puntal de otra orden',
+      quality_plan: [{ ...modeloDemo.quality_plan[0], id: 'x1', name: 'Cota del puntal' }],
+    }
+    stubAutocontrol(
+      vi.fn((url: string) => {
+        const json = (cuerpo: unknown) => Promise.resolve({ ok: true, json: async () => cuerpo })
+        if (url.includes('/scan')) return json(bobinaDemo)
+        if (url.includes('/api/v1/orders/OP1')) {
+          return json({ id: 'OP1', numero: 'OP-DEMO-001', workstation_id: 'LINEA-1', lines: [{ id: 'line-1', workstation_id: 'LINEA-1' }] })
+        }
+        if (url === '/api/v1/orders/available') return json([{ id: 'OP1', numero: 'OP-DEMO-001', workstation_id: 'LINEA-1' }])
+        if (url.includes('/production/ficha')) return json({ ...fichaDemo, largo_mm: 1000 })
+        if (url.includes('/api/v1/quality/models')) return json([otroModelo, modeloDemo])
+        if (url.includes('/stock-items/link')) return json({ success: true })
+        return json({})
+      }),
+    )
+    renderPage()
+    await vincularBobina(user)
+    await user.click(await screen.findByRole('button', { name: /autocontrol de calidad/i }))
+
+    expect(screen.getByText('Perfil decapado 1.2x1220 · PERFIL-DEMO-001')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Cota del puntal/)).not.toBeInTheDocument()
+    // El largo es el de la orden, igual que lo evalúa el backend
+    expect(screen.getByText('Nominal 1000 ±10')).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 })
