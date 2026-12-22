@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   api,
@@ -713,8 +713,27 @@ export function OperarioPage() {
 
   const [autocontrolAbierto, setAutocontrolAbierto] = useState(false)
   const cerrarAutocontrol = useCallback(() => setAutocontrolAbierto(false), [])
-  const modelo = models[0] ?? null
-  const puedeAutocontrol = Boolean(modelo && ordenDetalle?.workstation_id)
+  // El plan es el del modelo que fabrica la orden (lo dice la ficha), nunca «el
+  // primero». El largo manda el de la orden, igual que al evaluar en el backend.
+  const modelo = useMemo(() => {
+    const m = models.find((x) => x.code === ficha?.modelo)
+    if (!m) return null
+    const largo = ficha?.largo_mm
+    if (!largo) return m
+    return {
+      ...m,
+      quality_plan: m.quality_plan.map((c) =>
+        /largo\s*total|longitud/i.test(c.name) ? { ...c, nominal_value: largo } : c,
+      ),
+    }
+  }, [models, ficha?.modelo, ficha?.largo_mm])
+  const puedeAutocontrol = Boolean(modelo?.quality_plan.length && ordenDetalle?.workstation_id)
+
+  // Lo medido en una orden no puede acabar registrado en otra
+  useEffect(() => {
+    setMediciones({})
+    setAutocontrolAbierto(false)
+  }, [ordenDetalle?.id])
 
   const setMedicion = (name: string, valor: number | boolean | string) => {
     setMediciones((prev) => ({ ...prev, [name]: valor }))
