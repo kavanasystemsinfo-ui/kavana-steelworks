@@ -65,14 +65,14 @@ El operario registra su producción y su consumo de material en el momento, con
 una tablet y un escáner, en su puesto de trabajo. No hay papel, no hay
 transcripción, no hay doble tecleo. El dato entra una sola vez, donde ocurre.
 
-### El material que cuadra con la báscula
+### El material, controlado bobina a bobina
 
 El motor de consumo FIFO con "burbuja de vinculación" resuelve el problema que
 ningún Excel puede resolver: saber qué bobina concreta se está consumiendo en
-cada orden, en cada puesto, y que los kilos declarados coincidan con el
-material físico. La densidad se calibró contra básculas reales de planta
-(constante 7.7807 kg/dm³). No es un ratio teórico: es física aplicada al
-inventario.
+cada orden, en cada puesto, y cuántos kilos le quedan. Los kilos se calculan
+con la geometría de la bobina y una densidad efectiva de 7.7807 kg/dm³ por
+defecto. Es un valor de partida, sin contrastar con básculas: antes de usarlo
+en una planta real habría que comprobarlo con sus pesadas.
 
 ### El turno como unidad de verdad
 
