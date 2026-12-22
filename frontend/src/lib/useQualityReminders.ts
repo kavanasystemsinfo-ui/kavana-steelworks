@@ -14,6 +14,7 @@ import { getToken } from './api'
  * el OEE del turno). El estado local (sessionStorage) sobrevive recargas:
  * firstQualityReminderShown y lastPeriodicQualityReminderTime.
  *
+ * Devuelve además estadoControl y ultimoControl para el botón del panel.
  * Devuelve { notifyCheckRegistered, reminderToast }: llamar a notify tras
  * registrar un autocontrol con éxito para reiniciar el temporizador
  * periódico; reminderToast es el mensaje a renderizar (null si no hay aviso).
@@ -32,13 +33,19 @@ function initialLastPeriodic(): number | null {
   return raw ? Number(raw) : null
 }
 
+export type EstadoControl = 'desconocido' | 'pendiente' | 'al_dia'
+
 export interface QualityReminders {
+  estadoControl: EstadoControl
+  ultimoControl: string | null
   notifyCheckRegistered: () => void
   reminderToast: string | null
 }
 
 export function useQualityReminders(): QualityReminders {
   const [reminderToast, setReminderToast] = useState<string | null>(null)
+  const [estadoControl, setEstadoControl] = useState<EstadoControl>('desconocido')
+  const [ultimoControl, setUltimoControl] = useState<string | null>(null)
   const shownRef = useRef(sessionStorage.getItem(KEY_SHOWN) === '1')
   const lastPeriodicRef = useRef<number | null>(initialLastPeriodic())
   const stateRef = useRef<{ shift_started_at: string | null; last_check_at: string | null } | null>(null)
@@ -53,6 +60,12 @@ export function useQualityReminders(): QualityReminders {
     if (!state) return // estado aún no cargado (o fetch falló)
     const { shift_started_at, last_check_at } = state
     const now = Date.now()
+    setUltimoControl(last_check_at)
+    setEstadoControl(
+      !last_check_at || now - new Date(last_check_at).getTime() >= REMINDER_PERIODIC_MIN * 60_000
+        ? 'pendiente'
+        : 'al_dia',
+    )
 
     // 1) Primer aviso: 15 min desde el turno sin controles (una vez)
     if (!shownRef.current && last_check_at === null && shift_started_at) {
@@ -117,7 +130,9 @@ export function useQualityReminders(): QualityReminders {
       last_check_at: new Date().toISOString(),
     }
     setReminderToast(null)
+    setUltimoControl(stateRef.current.last_check_at)
+    setEstadoControl('al_dia')
   }
 
-  return { notifyCheckRegistered, reminderToast }
+  return { notifyCheckRegistered, reminderToast, estadoControl, ultimoControl }
 }

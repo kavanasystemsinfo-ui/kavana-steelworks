@@ -29,6 +29,7 @@ import {
 } from '../lib/colaProduccion'
 import { usePlantEvents, type ConexionEstado } from '../hooks/usePlantEvents'
 import { useQualityReminders } from '../lib/useQualityReminders'
+import { BotonAutocontrol, VentanaAutocontrol } from '../components/AutocontrolCalidad'
 import { Numpad } from '../components/Numpad'
 import { AltaManualBobina } from '../components/AltaManualBobina'
 import { BobinasDisponibles } from '../components/BobinasDisponibles'
@@ -244,7 +245,7 @@ export function OperarioPage() {
   // Recordatorios de autocontrol NO bloqueantes (spec 04 §3.2.5): el
   // backend expone el estado; aquí se calculan los 15 min del primer aviso
   // y el ciclo de 2 h. Nunca bloquean la interfaz.
-  const { notifyCheckRegistered, reminderToast } = useQualityReminders()
+  const { notifyCheckRegistered, reminderToast, estadoControl, ultimoControl } = useQualityReminders()
 
   // Alertas de planta por WebSocket (ADR-014): el polling de 5 s desaparece.
   // El hook reconecta solo con backoff; aquí orquestamos conexión y el
@@ -710,6 +711,8 @@ export function OperarioPage() {
     window.history.replaceState({}, '', u)
   }
 
+  const [autocontrolAbierto, setAutocontrolAbierto] = useState(false)
+  const cerrarAutocontrol = useCallback(() => setAutocontrolAbierto(false), [])
   const modelo = models[0] ?? null
   const puedeAutocontrol = Boolean(modelo && ordenDetalle?.workstation_id)
 
@@ -740,6 +743,7 @@ export function OperarioPage() {
       })
       showToast("success", estadoCalidad(res.record?.overall_status ?? ''))
       setMediciones({})
+      setAutocontrolAbierto(false)
       // Un autocontrol registrado reinicia el temporizador de recordatorios
       notifyCheckRegistered()
     } catch (err) {
@@ -1333,6 +1337,15 @@ export function OperarioPage() {
 
         {/* Derecha: bobina montada, paradas, autocontrol, incidencias y jornada */}
         <div className="space-y-4">
+          {/* Autocontrol de calidad (spec 04): no bloquea; se rellena en su ventana */}
+          {puedeProducir && puedeAutocontrol && (
+            <BotonAutocontrol
+              estado={estadoControl}
+              ultimo={ultimoControl}
+              onAbrir={() => setAutocontrolAbierto(true)}
+            />
+          )}
+
           {vinculada && (
             <section aria-label="Bobina montada" className="bg-p-tarjeta border border-p-borde border-t-4 border-t-kavana-orange rounded-2xl p-5 space-y-3">
               <div className="flex items-center gap-2">
@@ -1421,109 +1434,6 @@ export function OperarioPage() {
               onParada={setParada}
               onError={(m) => showToast('error', m)}
             />
-          )}
-
-          {puedeProducir && puedeAutocontrol && (
-            <div className="bg-p-tarjeta border border-p-borde border-t-4 border-t-p-gris rounded-2xl p-5">
-          {/* Autocontrol de calidad (spec 04): no bloquea, solo informa */}
-          {puedeAutocontrol && (
-            <form
-              onSubmit={handleQualityCheck}
-              className="bg-kavana-dark border border-kavana-border rounded-xl p-4 space-y-3 text-left"
-            >
-              <p className="label-industrial text-xs text-kavana-text-dim">
-                Autocontrol de calidad
-              </p>
-              <p className="text-xs text-kavana-text-dim">
-                {modelo?.name} · {modelo?.code}
-              </p>
-
-
-
-
-              {modelo?.quality_plan.map((check) => (
-                <div key={check.id} className="space-y-1">
-                  <label
-                    htmlFor={`qc-${check.id}`}
-                    className="block text-sm"
-                  >
-                    {check.name}
-                    {check.is_critical && (
-                      <span className="text-kavana-orange"> *</span>
-                    )}
-                    {check.tool_id && (
-                      <span className="text-kavana-text-dim text-xs">
-                        {' '}· {check.tool_id}
-                      </span>
-                    )}
-                  </label>
-                  {check.tipo === 'numeric' ? (
-                    <input
-                      id={`qc-${check.id}`}
-                      type="number"
-                      step="any"
-                      value={
-                        (mediciones[check.name] as
-                          | string
-                          | number
-                          | undefined) ?? ''
-                      }
-                      onChange={(e) =>
-                        setMedicion(
-                          check.name,
-                          e.target.value === ''
-                            ? ''
-                            : Number(e.target.value),
-                        )
-                      }
-                      placeholder={
-                        check.nominal_value != null
-                          ? `Nominal ${check.nominal_value} ±${check.tolerance_plus ?? 0}/${check.tolerance_minus ?? 0}`
-                          : 'Valor'
-                      }
-                      className="mono-data w-full bg-kavana-surface border border-kavana-border rounded-xl px-3 py-2 text-base focus:border-kavana-orange outline-none"
-                    />
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        aria-label={`Aprobar ${check.name}`}
-                        onClick={() => setMedicion(check.name, true)}
-                        className={`min-h-[44px] border rounded-xl font-bold transition-colors ${
-                          mediciones[check.name] === true
-                            ? 'bg-kavana-ok text-black border-kavana-ok'
-                            : 'border-kavana-border text-kavana-text-dim hover:border-kavana-ok hover:text-kavana-ok'
-                        }`}
-                      >
-                        OK
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Rechazar ${check.name}`}
-                        onClick={() => setMedicion(check.name, false)}
-                        className={`min-h-[44px] border rounded-xl font-bold transition-colors ${
-                          mediciones[check.name] === false
-                            ? 'bg-kavana-danger text-white border-kavana-danger'
-                            : 'border-kavana-border text-kavana-text-dim hover:border-kavana-danger hover:text-kavana-danger'
-                        }`}
-                      >
-                        NO
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-
-              <button
-                type="submit"
-                className="w-full min-h-[52px] border border-kavana-orange text-kavana-orange font-bold rounded-xl hover:bg-kavana-orange hover:text-black transition-colors"
-              >
-                Registrar autocontrol
-              </button>
-            </form>
-          )}
-
-            </div>
           )}
 
       {/* Bandeja de fallidos de la cola offline (T-159, auditoría H8) */}
@@ -1718,6 +1628,17 @@ export function OperarioPage() {
         </div>
       </div>
       </>
+      )}
+
+      {autocontrolAbierto && !parada && puedeProducir && puedeAutocontrol && modelo && (
+        <VentanaAutocontrol
+          modelo={`${modelo.name} · ${modelo.code}`}
+          controles={modelo.quality_plan}
+          mediciones={mediciones}
+          onMedir={setMedicion}
+          onRegistrar={handleQualityCheck}
+          onCerrar={cerrarAutocontrol}
+        />
       )}
 
       {incModalOpen && (
