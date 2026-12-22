@@ -86,7 +86,7 @@ export function Layout() {
   return (
     <div className="min-h-screen bg-kavana-dark text-kavana-text">
       <header className="border-b border-kavana-border bg-kavana-surface">
-        <nav className="flex items-center gap-6 px-4 h-14">
+        <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2 min-h-14">
           <span className="label-industrial text-kavana-orange text-sm">
             KAVANA Steelworks
           </span>
@@ -117,7 +117,7 @@ export function Layout() {
               </span>
             )}
             {role && (
-              <span className="text-xs uppercase tracking-wider text-kavana-text-dim">
+              <span className="hidden sm:inline text-xs uppercase tracking-wider text-kavana-text-dim">
                 {role}
               </span>
             )}
@@ -220,9 +220,9 @@ export function Layout() {
           role="status"
           className="border-b border-kavana-warn bg-kavana-surface px-4 py-2 text-sm text-kavana-warn"
         >
-          Poniendo la planta al día: el servidor de la demo estaba en pausa y está registrando
-          la producción de las horas en que nadie miraba. Los datos se actualizan solos en unos
-          segundos.
+          Poniendo la planta al día: la demo estaba en pausa y está registrando las horas en que
+          nadie miraba. Mientras, el turno se enseña como estaba en el último registro. Tarda
+          alrededor de un minuto y se actualiza solo.
         </div>
       )}
       <main className="p-4" key={version}>

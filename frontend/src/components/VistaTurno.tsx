@@ -181,6 +181,7 @@ export function VistaTurno({
             horaInicio={HORA_INICIO[d.turno.codigo]}
             transcurridoMin={d.turno.transcurrido_min}
             planTurno={d.plan_turno}
+            planSerie={d.plan_serie}
             prevision={d.prevision_cierre}
           />
         </Seccion>

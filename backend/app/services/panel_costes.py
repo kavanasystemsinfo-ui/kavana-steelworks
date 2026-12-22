@@ -541,8 +541,10 @@ def _tendencia(db: Session, tenant_id: uuid.UUID, hoy: date, ctx: dict) -> list[
         for i in range(SEMANAS_TENDENCIA)
     }
 
-    for orden in _ordenes_completadas(db, tenant_id, desde, hasta):
-        lineas = _lineas_por_orden(db, [orden.id]).get(orden.id, [])
+    ordenes = _ordenes_completadas(db, tenant_id, desde, hasta)
+    lineas_de = _lineas_por_orden(db, [orden.id for orden in ordenes])
+    for orden in ordenes:
+        lineas = lineas_de.get(orden.id, [])
         acumulado = _acumular(lineas, ctx["materiales"])
         semana = _inicio_semana(
             _aware_utc(orden.fecha_cierre).astimezone(TZ_PLANTA).date()
