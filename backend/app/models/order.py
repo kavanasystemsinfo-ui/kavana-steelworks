@@ -39,6 +39,10 @@ class Order(UUIDMixin, TimestampMixin, Base):
     cliente: Mapped[str | None] = mapped_column(String(255))
     fecha_entrega: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notas: Mapped[str | None] = mapped_column(String(2000))
+    # Quién la creó; None en las anteriores a T-211
+    creada_por_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id")
+    )
 
     # Costes acumulados (roll-up desde material_consumos vía trigger/servicio)
     real_material_cost: Mapped[Decimal] = mapped_column(

@@ -5,6 +5,8 @@ producción (ProductionLog), las vinculaciones y altas de bobina, las paradas,
 las incidencias y la creación de la orden. Devuelve:
 
 - ``resumen``: piezas, merma, kilos por bobina, personas y paradas.
+- ``recorrido``: los puestos de la orden, en su orden, y dentro de cada uno las
+  sesiones de trabajo (quién, turno, de qué hora a qué hora, piezas, bobinas, controles).
 - ``linea_tiempo``: eventos de más reciente a más antiguo, cada uno con su
   categoría (produccion, calidad, bobina, parada, incidencia, estado) para poder
   filtrar en pantalla.
@@ -17,8 +19,8 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
     Incidencia,
@@ -30,7 +32,13 @@ from app.models import (
     ProductionLog,
     StockItem,
     User,
+    Workstation,
 )
+from app.models.parada import MOTIVOS_PARADA
+from app.models.quality import QualityRecord
+from app.services.ficha_puesto import agrupar_sesiones
+from app.services.shifts import turno_desde
+from app.services.textos_demo import sin_marca_demo
 
 CATEGORIAS = ("produccion", "calidad", "bobina", "parada", "incidencia", "estado")
 
@@ -44,6 +52,15 @@ _TITULOS_ACCION = {
     "setup_finish": "Fin de preparación",
     "close_shift": "Cierre de turno",
 }
+
+_ESTADOS_INCIDENCIA = {
+    "abierta": "abierta",
+    "en_revision": "en revisión",
+    "resuelta": "resuelta",
+    "cerrada": "cerrada",
+}
+_TIPOS_INCIDENCIA = {"maquina": "máquina", "material": "material", "seguridad": "seguridad",
+                     "otro": "otro tipo"}
 
 _MOTIVOS_MERMA = {
     "fin_bobina": "fin de bobina",
@@ -63,10 +80,11 @@ def _aware(ts: datetime | None) -> datetime | None:
 
 
 def _fmt(valor: float, decimales: int = 1) -> str:
-    texto = f"{valor:.{decimales}f}"
+    """Número en formato español (1.234,5), sin ceros de sobra."""
+    texto = f"{valor:,.{decimales}f}"
     if "." in texto:
         texto = texto.rstrip("0").rstrip(".")
-    return texto
+    return texto.replace(",", "_").replace(".", ",").replace("_", ".")
 
 
 def _evento(
@@ -78,6 +96,7 @@ def _evento(
     quien: str | None = None,
     cantidad: float | None = None,
     unidad: str | None = None,
+    puesto: str | None = None,
 ) -> dict:
     return {
         "id": id_,
@@ -86,6 +105,8 @@ def _evento(
         "titulo": titulo,
         "detalle": detalle,
         "quien": quien,
+        "turno": turno_desde(ts),
+        "puesto": puesto,
         "cantidad": cantidad,
         "unidad": unidad,
     }
@@ -106,8 +127,9 @@ def _evento_de_log(log: ProductionLog) -> dict:
             detalle.append(f"{_fmt(_num(meta['consumedAmount']), 2)} kg consumidos")
         if meta.get("efficiency") is not None:
             detalle.append(f"{_fmt(_num(meta['efficiency']), 1)} uds/h")
-        if meta.get("observaciones"):
-            detalle.append(str(meta["observaciones"]))
+        nota = sin_marca_demo(meta.get("observaciones"))
+        if nota:
+            detalle.append(nota)
         return _evento(
             f"log-{log.id}", log.timestamp, "produccion", "Producción", " · ".join(detalle),
             quien, cantidad, "uds",
@@ -139,7 +161,8 @@ def _evento_de_log(log: ProductionLog) -> dict:
         if meta.get("manufacturingModel"):
             detalle.append(str(meta["manufacturingModel"]))
         if meta.get("measurementsCount") is not None:
-            detalle.append(f"{meta['measurementsCount']} mediciones")
+            n = meta["measurementsCount"]
+            detalle.append(f"{n} {'medición' if n == 1 else 'mediciones'}")
         estado = {"approved": "conforme", "rejected": "no conforme"}.get(estado, estado)
         titulo = "Autocontrol de calidad" + (f": {estado}" if estado else "")
         return _evento(
@@ -161,6 +184,50 @@ def _evento_de_log(log: ProductionLog) -> dict:
     if meta.get("reason"):
         detalle.append(f"motivo: {meta['reason']}")
     return _evento(f"log-{log.id}", log.timestamp, "estado", titulo, " · ".join(detalle), quien)
+
+
+def _recorrido(db: Session, tenant_id, orden, lineas, logs, nombre_puesto) -> list[dict]:
+    """Los pasos de la orden con las sesiones de trabajo de cada uno, en orden cronológico."""
+    controles = list(
+        db.scalars(
+            select(QualityRecord)
+            .where(QualityRecord.tenant_id == tenant_id, QualityRecord.order_id == orden.id)
+            .options(selectinload(QualityRecord.measurements))
+        )
+    )
+    por_linea: dict = defaultdict(list)
+    for lg in sorted(logs, key=lambda x: _aware(x.timestamp)):
+        por_linea[lg.line_id].append(lg)
+    pasos = []
+    for ln in lineas:
+        filas = [(lg, orden.numero, ln.linea_numero) for lg in por_linea[ln.id]]
+        sesiones = agrupar_sesiones(
+            filas, [c for c in controles if c.workstation_id == ln.workstation_id]
+        )
+        sesiones.reverse()  # dentro del paso se lee como ocurrió
+        pasos.append(
+            {
+                "linea": ln.linea_numero,
+                "puesto": ln.workstation_id,
+                "nombre": nombre_puesto.get(ln.workstation_id),
+                "estado": ln.estado,
+                "producidas": _num(ln.produced_quantity),
+                "total": _num(ln.total_quantity),
+                "sesiones": sesiones,
+            }
+        )
+    return pasos
+
+
+def _durante_el_trabajo(parada: Parada, recorrido: list[dict]) -> bool:
+    """Si la parada empezó mientras alguien trabajaba en esta orden en ese puesto."""
+    inicio = _aware(parada.inicio)
+    return any(
+        paso["puesto"] == parada.puesto
+        and datetime.fromisoformat(s["inicio"]) <= inicio <= datetime.fromisoformat(s["fin"])
+        for paso in recorrido
+        for s in paso["sesiones"]
+    )
 
 
 def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
@@ -188,11 +255,31 @@ def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
             )
         ).all()
     )
-    paradas = list(
-        db.scalars(
-            select(Parada).where(Parada.tenant_id == tenant_id, Parada.order_id == orden.id)
-        ).all()
-    )
+    nombre_puesto = {
+        w.code: w.name
+        for w in db.scalars(
+            select(Workstation).where(
+                Workstation.tenant_id == tenant_id,
+                Workstation.code.in_({ln.workstation_id for ln in lineas if ln.workstation_id}),
+            )
+        )
+    }
+    recorrido = _recorrido(db, tenant_id, orden, lineas, logs, nombre_puesto)
+    # Una parada puede no llevar orden (cambio de color en pintura): cuenta si pilló al
+    # puesto mientras trabajaba en esta
+    paradas = [
+        p
+        for p in db.scalars(
+            select(Parada).where(
+                Parada.tenant_id == tenant_id,
+                or_(
+                    Parada.order_id == orden.id,
+                    Parada.order_id.is_(None) & Parada.puesto.in_(nombre_puesto),
+                ),
+            )
+        )
+        if p.order_id == orden.id or _durante_el_trabajo(p, recorrido)
+    ]
     incidencias = list(
         db.scalars(
             select(Incidencia).where(
@@ -217,6 +304,7 @@ def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
         {p.operario_id for p in paradas}
         | {i.operario_id for i in incidencias}
         | {v.realizado_por for v in vinculos if v.realizado_por}
+        | ({orden.creada_por_user_id} if orden.creada_por_user_id else set())
     )
     nombres = {
         u.id: u.name
@@ -293,6 +381,8 @@ def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
             paradas_cerradas_min += max((_aware(p.fin) - _aware(p.inicio)).total_seconds(), 0) / 60
         else:
             paradas_abiertas += 1
+    # Una incidencia también para el puesto: cuenta lo que declaró quien la cerró
+    paradas_cerradas_min += sum(_num(i.tiempo_parada_min) for i in incidencias)
 
     eficiencias = [
         float(m["efficiency"])
@@ -304,6 +394,7 @@ def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
         "numero": orden.numero,
         "estado": orden.estado,
         "cliente": orden.cliente,
+        "fecha_entrega": _aware(orden.fecha_entrega).isoformat() if orden.fecha_entrega else None,
         "piezas_producidas": round(piezas_producidas, 2),
         "piezas_objetivo": round(piezas_objetivo, 2),
         "merma_kg": round(merma_kg, 2),
@@ -330,12 +421,16 @@ def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
     }
 
     # ---------------- Línea de tiempo ----------------
-    eventos: list[dict] = [_evento_de_log(lg) for lg in logs]
+    puesto_de = {ln.id: ln.workstation_id for ln in lineas}
+    eventos: list[dict] = [
+        {**_evento_de_log(lg), "puesto": puesto_de.get(lg.line_id)} for lg in logs
+    ]
 
     eventos.append(
         _evento(
             f"orden-{orden.id}", orden.created_at, "estado", "Orden creada",
             f"cliente {orden.cliente}" if orden.cliente else "",
+            nombres.get(orden.creada_por_user_id),
         )
     )
 
@@ -347,6 +442,7 @@ def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
                 f"vinculo-{v.id}", v.created_at, "bobina", f"Bobina {codigo} vinculada",
                 f"carga de {_fmt(_num(v.cantidad), 1)} kg a la orden",
                 nombres.get(v.realizado_por),
+                puesto=puesto_de.get(v.linea_orden_id),
             )
         )
 
@@ -372,7 +468,7 @@ def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
 
     for p in paradas:
         quien = nombres.get(p.operario_id)
-        detalle = [f"motivo: {p.motivo}"]
+        detalle = [f"motivo: {MOTIVOS_PARADA.get(p.motivo, p.motivo)}"]
         if p.nota:
             detalle.append(p.nota)
         if p.fin is not None:
@@ -382,18 +478,26 @@ def ficha_orden(db: Session, tenant_id, order_id) -> dict | None:
             detalle.append("sigue abierta")
         eventos.append(
             _evento(f"parada-{p.id}", p.inicio, "parada", f"Parada en {p.puesto}",
-                    " · ".join(detalle), quien)
+                    " · ".join(detalle), quien, puesto=p.puesto)
         )
 
     for i in incidencias:
         detalle = [i.descripcion]
         if i.estado:
-            detalle.append(f"estado: {i.estado}")
+            detalle.append(_ESTADOS_INCIDENCIA.get(i.estado, i.estado))
+        if i.tiempo_parada_min:
+            detalle.append(f"{_fmt(_num(i.tiempo_parada_min), 0)} min de parada")
         eventos.append(
-            _evento(f"inc-{i.id}", i.created_at, "incidencia", f"Incidencia ({i.tipo})",
-                    " · ".join(detalle), nombres.get(i.operario_id))
+            _evento(f"inc-{i.id}", i.created_at, "incidencia",
+                    f"Incidencia de {_TIPOS_INCIDENCIA.get(i.tipo, i.tipo)}",
+                    " · ".join(detalle), nombres.get(i.operario_id), puesto=i.puesto or None)
         )
 
     eventos.sort(key=lambda e: e["timestamp"], reverse=True)
-    return {"resumen": resumen, "linea_tiempo": eventos, "categorias": list(CATEGORIAS)}
+    return {
+        "resumen": resumen,
+        "recorrido": recorrido,
+        "linea_tiempo": eventos,
+        "categorias": list(CATEGORIAS),
+    }
 

@@ -1,6 +1,7 @@
 """Tests del simulador de planta de la demo (services/simulador.py)."""
 
 import random
+import re
 
 from sqlalchemy import select
 
@@ -90,7 +91,7 @@ def test_la_demo_no_se_agota_en_muchos_ticks(db_session):
     ).all()
     assert len(activas) >= 2
     assert any(a.startswith("lanza ") for a in acciones), "no repuso órdenes"
-    assert any(a.startswith("recibe SIM-") for a in acciones), "no repuso bobinas"
+    assert any(a.startswith("recibe ") for a in acciones), "no repuso bobinas"
     assert any(a.startswith(("fin de bobina", "desvincula")) for a in acciones)
 
     activas_por_bobina = Counter(
@@ -101,9 +102,14 @@ def test_la_demo_no_se_agota_en_muchos_ticks(db_session):
     assert all(n == 1 for n in activas_por_bobina.values())
 
     recibidas = db_session.scalars(
-        select(StockItem).where(StockItem.coil_id.like("SIM-%"))
+        select(StockItem).where(StockItem.lote.like("LT-%"))
     ).all()
     assert recibidas and all(b.tenant_id == tenant.id for b in recibidas)
+    # Códigos de fábrica: material, día y número; ni rastro del simulador, y sin repetir
+    codigos = [b.coil_id for b in recibidas]
+    assert all(re.fullmatch(r".+-\d{6}-\d{2,}", c) for c in codigos), codigos
+    assert not any("SIM" in c for c in codigos)
+    assert len(set(codigos)) == len(codigos)
 
     for fila in costes_por_orden(db_session, tenant.id):
         assert fila["real_total"] >= fila["real_material"]
@@ -332,7 +338,7 @@ def test_el_relleno_no_produce_con_bobinas_que_aun_no_habian_llegado(db_session)
     revisadas = 0
     for coil, primera in primeras.items():
         bobina = db_session.get(StockItem, uuid.UUID(coil))
-        if bobina.coil_id.startswith("SIM-"):  # las que recibe el propio simulador
+        if bobina.lote.startswith("LT-"):  # las que recibe el propio simulador
             assert _utc(bobina.fecha_entrada) <= primera, bobina.coil_id
         primer_vinculo = db_session.scalar(
             select(func.min(MaterialTransaction.created_at)).where(

@@ -136,7 +136,7 @@ class TestPlantaViva:
             select(Incidencia).where(Incidencia.tenant_id == planta.id)
         ).all()
         simuladas = [i for i in todas if i.resolucion_descripcion == (
-            "Resuelta en planta (simulador demo)."
+            "Resuelta en planta."
         ) or i.estado in ("abierta", "en_revision")]
         assert simuladas, "en una semana de planta tiene que haber habido alguna incidencia"
         abiertas = [i for i in todas if i.estado in ("abierta", "en_revision")]
@@ -145,12 +145,12 @@ class TestPlantaViva:
             edad = AHORA.astimezone(UTC) - _aware(inc.created_at)
             assert edad < timedelta(hours=24)
         for inc in todas:
-            if inc.resolucion_descripcion == "Resuelta en planta (simulador demo).":
+            if inc.resolucion_descripcion == "Resuelta en planta.":
                 assert 15 <= float(inc.tiempo_parada_min) <= 150
 
     def test_un_puesto_parado_no_produce_mientras_dura_la_incidencia(self, db_session, planta):
         for inc in db_session.scalars(select(Incidencia).where(Incidencia.tenant_id == planta.id)):
-            if inc.resolucion_descripcion != "Resuelta en planta (simulador demo).":
+            if inc.resolucion_descripcion != "Resuelta en planta.":
                 continue
             fin = _aware(inc.created_at) + timedelta(minutes=float(inc.tiempo_parada_min))
             produccion = db_session.scalars(

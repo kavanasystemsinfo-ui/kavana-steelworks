@@ -40,7 +40,6 @@ import hashlib
 import logging
 import random
 import time
-import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 
@@ -57,13 +56,14 @@ from app.models import (
     Workstation,
 )
 from app.services import cache
+from app.services.medicion import OBSERVACION_SIMULADOR, _utc
 from app.services.plazos import horas_previstas
 from app.services.seed_planta import (
     PIEZAS_POR_PUESTO,
     PUESTOS_ENTRADA_SIN_BOBINA,
     operario_de,
 )
-from app.services.shifts import en_horario_laboral, sumar_horas_laborables
+from app.services.shifts import TZ_PLANTA, en_horario_laboral, sumar_horas_laborables
 
 MINUTOS_POR_PIEZA = Decimal("3")
 # Una orden de fabricación lleva cientos de piezas (Jorge, 14-12). Las pequeñas
@@ -81,6 +81,8 @@ ORDENES_ACTIVAS_MAX = 9
 
 # Con una semana de plazo ninguna orden peligra nunca y el panel no enseña nada. Siempre
 # hay una (solo una) con la fecha justa: lo que tardará, cola incluida, más un 15 %.
+ANTELACION_LANZAMIENTO = timedelta(minutes=5)
+RESOLUCION_INCIDENCIA = "Resuelta en planta."
 NOTA_APURADA = "Orden generada por el simulador (demo): plazo apurado."
 MARGEN_APURADO = 1.15
 
@@ -163,13 +165,18 @@ def _hay_apurada(db: Session, tenant_id) -> bool:
     )
 
 
-def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
+def _reponer_ordenes(
+    db: Session, tenant_id, rng: random.Random, ahora: datetime | None = None
+) -> list[str]:
     """Lanza órdenes nuevas copiando completadas hasta tener el mínimo activo.
 
     Ligera con la base: en régimen normal (ya hay órdenes activas de sobra) solo hace un
     COUNT. Si hay que reponer, elige la plantilla con la estructura en memoria y carga
     únicamente la elegida.
+
+    `ahora` es la hora simulada: al rellenar un hueco, la orden se crea antes de trabajarla.
     """
+    ahora = _aware(ahora or datetime.now(UTC))
     from app.services.sequences import next_sequence
 
     n_activas = (
@@ -309,9 +316,12 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
             numero=next_sequence(db, tenant_id, "order"),
             estado="active",
             cliente=plantilla.cliente,
-            fecha_entrega=datetime.now(UTC) + timedelta(days=7),
+            fecha_entrega=ahora + timedelta(days=7),
             notas=notas,
+            creada_por_user_id=_supervisor_demo(db, tenant_id),
         )
+        # La bobina se vincula 1 min antes de la primera pieza: la orden ya tiene que existir
+        orden.created_at = ahora.astimezone(UTC) - ANTELACION_LANZAMIENTO
         db.add(orden)
         db.flush()
         for numero, ln in enumerate(lineas_plantilla, start=1):
@@ -347,13 +357,43 @@ def _reponer_ordenes(db: Session, tenant_id, rng: random.Random) -> list[str]:
             horas = horas_previstas(db, tenant_id).get(orden.id)
             if horas:
                 orden.fecha_entrega = sumar_horas_laborables(
-                    datetime.now(UTC), horas * MARGEN_APURADO
+                    ahora, horas * MARGEN_APURADO
                 )
                 orden.notas = NOTA_APURADA
         db.commit()
         tipo = "repaso" if repaso else "copia"
         acciones.append(f"lanza {orden.numero} ({tipo} de {plantilla.numero}, {piezas} uds)")
     return acciones
+
+
+def _supervisor_demo(db: Session, tenant_id):
+    """Quien lanza las órdenes de la demo: el supervisor de la planta."""
+    return db.scalar(
+        select(User.id).where(User.tenant_id == tenant_id, User.email == "supervisor@demo.local")
+    )
+
+
+def _codigos_bobina(db: Session, tenant_id, material_code: str, momento: datetime):
+    """Código y lote de una bobina recibida, como los etiquetaría el almacén.
+
+    Código: material, día de entrada y número de ese día (``CH-EST-08-221226-01``).
+    Lote: correlativo del día para toda la planta (``LT-221226-001``).
+    """
+    dia = _utc(momento).astimezone(TZ_PLANTA).strftime("%d%m%y")
+
+    def siguiente(columna, prefijo: str, cifras: int) -> str:
+        usados = db.scalars(
+            select(columna).where(
+                StockItem.tenant_id == tenant_id, columna.startswith(prefijo, autoescape=True)
+            )
+        )
+        numeros = [int(c[len(prefijo):]) for c in usados if c[len(prefijo):].isdigit()]
+        return f"{prefijo}{max(numeros, default=0) + 1:0{cifras}d}"
+
+    return (
+        siguiente(StockItem.coil_id, f"{material_code}-{dia}-", 2),
+        siguiente(StockItem.lote, f"LT-{dia}-", 3),
+    )
 
 
 def _reponer_bobina(
@@ -376,15 +416,14 @@ def _reponer_bobina(
     )
     if referencia is None:
         return None
-    # Sufijo aleatorio de 32 bits: cientos de reposiciones en el mismo segundo no repiten
-    # código (con 16 bits el test de muchos ticks chocaba de vez en cuando)
-    sello = (momento or datetime.now(UTC)).strftime("%Y%m%d%H%M%S")
-    marca = f"{sello}-{uuid.uuid4().hex[:8].upper()}"
+    codigo, lote = _codigos_bobina(
+        db, tenant_id, referencia.material.code, momento or datetime.now(UTC)
+    )
     return receive_coil(
         db, tenant_id, user_id,
         material_id=material_id,
-        lote=f"SIM-{marca}",
-        coil_id=f"SIM-{referencia.material.code}-{marca}",
+        lote=lote,
+        coil_id=codigo,
         peso=referencia.cantidad_inicial,
         width_mm=referencia.width_mm,
         thickness_mm=referencia.thickness_mm,
@@ -463,8 +502,6 @@ def _real_restante(db: Session, bobina: StockItem) -> Decimal:
 
 def _inicio_turno(ahora: datetime) -> datetime:
     """Inicio (UTC) del turno en curso en horario de planta: A 06:00, B 14:00, C 22:00."""
-    from app.services.shifts import TZ_PLANTA
-
     local = ahora.astimezone(TZ_PLANTA)
     if 6 <= local.hour < 14:
         hora = 6
@@ -563,7 +600,7 @@ def _gestionar_incidencias(
                 db, incidencia_id=inc.id, tenant_id=tenant.id, usuario_id=operario.id,
                 estado="resuelta", comentario="Resuelta por mantenimiento",
                 resolucion_tipo="reparacion",
-                resolucion_descripcion="Resuelta en planta (simulador demo).",
+                resolucion_descripcion=RESOLUCION_INCIDENCIA,
                 tiempo_parada=Decimal(str(round(minutos))),
             )
             acciones.append(f"resuelve incidencia de {inc.puesto} tras {round(minutos)} min")
@@ -688,7 +725,7 @@ def simular_tick(
 ) -> dict:
     """Un paso de simulación sobre el tenant demo. Devuelve qué hizo."""
     from app.services.inventory import create_retal, link_coil, unlink_coil
-    from app.services.medicion import _ultima_medicion, _utc, medir_bobina
+    from app.services.medicion import _ultima_medicion, medir_bobina
     from app.services.production import record_production
     from app.services.seed_demo import buscar_tenant_demo
 
@@ -707,7 +744,9 @@ def simular_tick(
         """Operario del puesto en el turno de `momento` (el demo si no tiene plantilla)."""
         return operario_de(usuarios_planta, db, tenant.id, puesto, momento) or operario
 
-    acciones: list[str] = _reponer_ordenes(db, tenant.id, rng)
+    acciones: list[str] = _reponer_ordenes(
+        db, tenant.id, rng, ahora_tick - timedelta(minutes=minutos_tick)
+    )
     puestos_tenant = list(
         db.scalars(select(Workstation).where(Workstation.tenant_id == tenant.id))
     )
@@ -937,7 +976,7 @@ def simular_tick(
                     db, tenant.id, op.id,
                     order_id=orden.id, line_id=linea.id,
                     incremental_quantity=piezas, hours_worked=horas,
-                    observaciones="simulador demo",
+                    observaciones=OBSERVACION_SIMULADOR,
                     ocurrido_en=momento_reg,
                 )
                 acciones.append(f"produce {piezas} uds en {etiqueta}")
@@ -1007,7 +1046,7 @@ def simular_tick(
 
     # Las órdenes que se cierran en este tick se reponen ya: la planta nunca se queda corta
     db.commit()
-    acciones += _reponer_ordenes(db, tenant.id, rng)
+    acciones += _reponer_ordenes(db, tenant.id, rng, ahora_tick)
     return {"tenant": str(tenant.id), "acciones": acciones, "saltos": saltos}
 
 

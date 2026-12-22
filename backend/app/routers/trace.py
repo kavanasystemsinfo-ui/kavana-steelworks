@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.database import SessionLocal
 from app.core.security import autenticar, require_roles
 from app.models import Order, User
+from app.services.textos_demo import sin_marca_demo
 
 router = APIRouter(prefix="/api/v1/trace", tags=["traceability"])
 
@@ -54,6 +55,13 @@ class TraceEventOut(BaseModel):
     operator: OperatorOut | None = None
 
 
+def _metadata_visible(log) -> dict:
+    meta = dict(log.metadata_ or {})
+    if meta.get("observaciones"):
+        meta["observaciones"] = sin_marca_demo(meta["observaciones"])
+    return meta
+
+
 @router.get("/orders/{order_id}", response_model=list[TraceEventOut])
 def get_order_trace(
     order_id: uuid.UUID,
@@ -78,7 +86,7 @@ def get_order_trace(
             quantity=log.quantity,
             timestamp=log.timestamp,
             # SQLAlchemy JSON mutable devuelve un wrapper; normalizar a dict
-            metadata=dict(log.metadata_ or {}),
+            metadata=_metadata_visible(log),
             shift=log.shift,
             operator=(
                 OperatorOut(id=log.operator.id, name=log.operator.name)

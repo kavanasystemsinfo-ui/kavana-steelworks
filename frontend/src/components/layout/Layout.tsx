@@ -53,7 +53,11 @@ export function Layout() {
       /* sin almacenamiento: se abre */
     }
     if (visto) return
-    const retraso = setTimeout(() => tour.start(claveTourAhora() ?? TOUR_INICIAL[role]), 1200)
+    const retraso = setTimeout(() => {
+      // Quien llega por el enlace de una orden quiere verla: el tour la cerraría
+      if (new URLSearchParams(window.location.search).has('orden')) return
+      tour.start(claveTourAhora() ?? TOUR_INICIAL[role])
+    }, 1200)
     return () => clearTimeout(retraso)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role])

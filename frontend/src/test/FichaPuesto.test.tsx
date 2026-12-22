@@ -27,6 +27,8 @@ const ficha = {
     {
       operario: 'Ana',
       orden: 'OP-7',
+      orden_id: 'id-op-7',
+      turno: 'A',
       linea: 1,
       inicio: '2026-10-28T09:00:00+00:00',
       fin: '2026-10-28T10:30:00+00:00',
@@ -43,6 +45,8 @@ const ficha = {
     {
       operario: 'Luis',
       orden: 'OP-7',
+      orden_id: 'id-op-7',
+      turno: 'A',
       linea: 1,
       inicio: '2026-10-28T07:00:00+00:00',
       fin: '2026-10-28T07:30:00+00:00',
@@ -87,6 +91,15 @@ describe('Ficha de puesto', () => {
     expect(within(tabla).getByText('40 piezas')).toBeInTheDocument()
     expect(within(tabla).getByText('3 kg')).toBeInTheDocument()
     expect(within(tabla).getByText('B-1')).toBeInTheDocument()
+  })
+
+  it('desde una sesión se salta al seguimiento de su orden', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => ficha })))
+    const verOrden = vi.fn()
+    render(<FichaPuesto codigo="PERF-1" onVolver={() => {}} onVerOrden={verOrden} />)
+    await screen.findByText('2 sesiones')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Seguir la orden OP-7' })[0])
+    expect(verOrden).toHaveBeenCalledWith('id-op-7')
   })
 
   it('un control de calidad dice en color si es conforme y al pulsar enseña las cotas', async () => {

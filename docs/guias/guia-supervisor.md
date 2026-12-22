@@ -126,6 +126,14 @@ parada. "Descargar CSV" lo abre en Excel; "Imprimir / PDF" lo guarda en PDF.
 
 ## Órdenes, trazabilidad, calidad e incidencias
 
-Debajo puedes crear y lanzar órdenes, ver la trazabilidad ISO 9001 de cada
-orden (eventos inmutables), la bandeja de autocontroles y resolver
+### Seguir una orden
+
+Se abre con "Seguimiento" en Órdenes, con "Seguir la orden" en la ficha de un puesto o
+desde Calidad > Trazabilidad. El buscador llega a cualquier orden, también a las antiguas,
+por número, cliente, puesto, bobina, lote u operario. Dentro se ve por qué puestos ha
+pasado y, en cada uno, quién trabajó, en qué turno, de qué hora a qué hora, cuántas piezas
+hizo, con qué bobina y cómo salieron sus controles. Se filtra por operario, turno, puesto y
+fecha. Los registros son inmutables.
+
+Debajo puedes crear y lanzar órdenes, ver la bandeja de autocontroles y resolver
 incidencias. El botón naranja de acción rápida lleva a cada sección.
