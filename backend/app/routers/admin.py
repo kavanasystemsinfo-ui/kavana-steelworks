@@ -497,6 +497,8 @@ def update_workstation(
     """Edita un puesto (spec 07 §3)."""
     from decimal import Decimal
 
+    from app.services.ritmos import cambiar_ritmo
+
     ws = db.get(Workstation, ws_id)
     if ws is None or ws.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Puesto no encontrado")
@@ -509,7 +511,7 @@ def update_workstation(
     if body.hourly_cost is not None:
         ws.hourly_cost = Decimal(str(body.hourly_cost))
     if body.piezas_hora_nominal is not None:
-        ws.piezas_hora_nominal = Decimal(str(body.piezas_hora_nominal))
+        cambiar_ritmo(ws, Decimal(str(body.piezas_hora_nominal)))
     if body.consume_bobina is not None:
         ws.consume_bobina = body.consume_bobina
     if body.registration_method is not None:

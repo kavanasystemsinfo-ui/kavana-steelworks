@@ -146,6 +146,9 @@ class Workstation(UUIDMixin, TimestampMixin, Base):
     )
     # Ritmo nominal (piezas/hora): base del plan del turno en el panel de mando.
     piezas_hora_nominal: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    # Ritmos que tuvo y hasta cuándo: [{"ritmo", "hasta"}]. Se cambia con
+    # services/ritmos.cambiar_ritmo para que lo ya fabricado no se mida con el nuevo (T-216).
+    ritmos_anteriores: Mapped[list | None] = mapped_column(JSON)
     registration_method: Mapped[str] = mapped_column(
         String(10), nullable=False, default="quantity"
     )
