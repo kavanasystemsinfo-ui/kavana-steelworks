@@ -11,6 +11,8 @@ Contrato:
   503 si falta OPENROUTER_API_KEY; el LLM se mockea SIEMPRE en tests.
 """
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -287,3 +289,29 @@ def test_contenido_null_no_revienta(monkeypatch):
 
     monkeypatch.setattr(modulo.httpx.AsyncClient, "post", post)
     assert asyncio.run(modulo.llamar_openrouter("k", "m:free", "s", "u")) == ""
+
+
+@pytest.mark.parametrize(
+    "pregunta",
+    [
+        "¿Quién ha hecho este proyecto?",
+        "quien lo hizo",
+        "¿Quién está detrás?",
+        "¿Jorge es programador?",
+        "Who built this?",
+    ],
+)
+def test_quien_lo_ha_hecho_no_pasa_por_la_ia(monkeypatch, pregunta):
+    async def fallo(*args, **kwargs):
+        raise AssertionError("no debe llamar a la IA")
+
+    monkeypatch.setattr(assistant, "llamar_openrouter", fallo)
+    salida = asyncio.run(assistant.responder("clave", pregunta))
+    assert salida["modelo"] == "respuesta-fija"
+    assert "Jorge" in salida["respuesta"]
+    assert "program" not in salida["respuesta"]
+
+
+def test_preguntas_sobre_datos_no_usan_la_respuesta_fija():
+    assert assistant._respuesta_autor("¿Quién ha creado el pedido?") is None
+    assert assistant._respuesta_autor("¿Quién puede cerrar una bobina?") is None
