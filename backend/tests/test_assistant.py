@@ -259,3 +259,31 @@ def test_responder_prueba_el_siguiente_modelo_gratis(monkeypatch):
     r = asyncio.run(assistant.responder("k", "que es esto"))
     assert r["respuesta"] == "respuesta"
     assert len(usados) == 2 and all(m.endswith(":free") for m in usados)
+
+
+def test_con_modelos_retirados_configurados_queda_un_respaldo_vivo(monkeypatch):
+    """T-214: con la lista vieja en el entorno, el chat se quedaba sin respuesta."""
+    monkeypatch.setenv("ASSISTANT_MODEL_FREE", "cohere/north-mini-code:free")
+    monkeypatch.setenv("ASSISTANT_MODEL_PRO", "poolside/laguna-s-2.1:free")
+    modelos = assistant.modelos_gratis()
+    assert "nvidia/nemotron-3.5-lightning:free" in modelos
+    assert "cohere/north-mini-code:free" not in assistant.MODELOS_GRATIS_POR_DEFECTO
+
+
+def test_contenido_null_no_revienta(monkeypatch):
+    """T-214: content=null daba AttributeError y error 500 sin probar otro modelo."""
+    import asyncio
+
+    import app.services.assistant as modulo
+
+    class Respuesta:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": None}}]}
+
+    async def post(self, *args, **kwargs):
+        return Respuesta()
+
+    monkeypatch.setattr(modulo.httpx.AsyncClient, "post", post)
+    assert asyncio.run(modulo.llamar_openrouter("k", "m:free", "s", "u")) == ""
