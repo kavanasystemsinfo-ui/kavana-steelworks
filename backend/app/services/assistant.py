@@ -32,11 +32,11 @@ REPO_ROOT = Path(os.getenv("STEELWORKS_DOCS_ROOT") or Path(__file__).resolve().p
 # Política Kavana (T-061): solo modelos gratuitos de OpenRouter (sufijo ":free"),
 # con hasta 3 de respaldo. Misma lista que el panel de ODOO_CRM.
 MODELOS_GRATIS_POR_DEFECTO = (
-    "cohere/north-mini-code:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
     "google/gemma-4-31b-it:free",
-    "google/gemma-4-26b-a4b-it:free",
 )
-MAX_MODELOS_POR_PREGUNTA = 3
+MAX_MODELOS_POR_PREGUNTA = 5
 
 
 def modelos_gratis() -> list[str]:
@@ -192,28 +192,35 @@ LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://openrouter.ai/api/v1")
 
 
 async def llamar_openrouter(api_key: str, model: str, system_prompt: str, user_prompt: str) -> str:
-    async with httpx.AsyncClient(timeout=45) as client:
-        res = await client.post(
-            f"{LLM_BASE_URL}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "HTTP-Referer": "https://steelworks.kavanasystems.com",
-                "X-Title": "KAVANA Steelworks Assistant",
-            },
-            json={
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "temperature": 0.3,
-                "max_tokens": 900,
-            },
-        )
+    try:
+        async with httpx.AsyncClient(timeout=45) as client:
+            res = await client.post(
+                f"{LLM_BASE_URL}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "HTTP-Referer": "https://steelworks.kavanasystems.com",
+                    "X-Title": "KAVANA Steelworks Assistant",
+                },
+                json={
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "temperature": 0.3,
+                    "max_tokens": 900,
+                    # Los modelos que razonan gastan max_tokens pensando y contestan vacío.
+                    "reasoning": {"enabled": False},
+                },
+            )
+    except httpx.HTTPError as exc:
+        # Un corte o timeout debe pasar al siguiente modelo, no dar error 500.
+        raise RuntimeError(f"LLM sin respuesta: {exc!r}") from exc
     if res.status_code != 200:
         raise RuntimeError(f"LLM {res.status_code}: {res.text[:300]}")
     data = res.json()
-    return (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
+    # content llega a null cuando el modelo se queda sin tokens razonando.
+    return ((data.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
 
 
 _SENALES_COMPLEJA = (
