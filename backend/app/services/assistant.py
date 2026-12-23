@@ -270,11 +270,7 @@ _PERSONA_USUARIO = [
             '- Siempre termina tus respuestas útiles con una invitación a hacer más preguntas: '
             "'¿Te gustaría saber más sobre algún aspecto específico?'"
         ),
-    (
-            "- Solo añade la línea 'Ver: [fuente1, fuente2]' al final cuando hayas respondido "
-            'usando el contexto directamente. Si inferiste o no usaste contexto, no añadas '
-            'fuentes.'
-        ),
+    "- No añadas una línea de fuentes: la web ya las muestra.",
 ]
 
 _PERSONA_TECH = [
@@ -420,7 +416,7 @@ async def responder(api_key: str, pregunta: str, modo: str = "tech") -> dict:
             '- Si NO la contiene, di literalmente: "Eso no está en la documentación '
             'del proyecto." y nada más.',
             "- NUNCA inventes datos, métricas, archivos ni decisiones fuera del contexto.",
-            '- Al final añade "Ver: fuente1, fuente2" solo si usaste el contexto.',
+            "- No añadas una línea de fuentes: la web ya las muestra.",
         ]
     )
     user_prompt = f"PREGUNTA:\n{pregunta}\n\nCONTEXTO (documentación del proyecto):\n{contexto}"
