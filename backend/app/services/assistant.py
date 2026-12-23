@@ -309,12 +309,55 @@ _PERSONA_TECH = [
 ]
 
 
+# Quién lo ha hecho: texto fijo. Los modelos gratuitos se saltan la instrucción
+# y contestan que Jorge lo programó.
+_AUTOR = (
+    "Lo ha hecho Jorge: detectó el proceso en planta, lo prototipó con IA y lo entrega "
+    "para que un equipo técnico lo lleve a producción."
+)
+_AUTOR_EN = (
+    "Jorge made it: he spotted the process on the shop floor, prototyped it with AI and "
+    "hands it over so a technical team can take it to production."
+)
+_COSA = r"( (esto|este proyecto|el proyecto|esta (web|app|aplicacion)|este (programa|sistema)))?"
+_PREGUNTA_AUTOR = re.compile(
+    r"(y )?("
+    r"quien (lo |te )?(ha )?(hecho|hizo|creado|creo|desarrollado|desarrollo|programado|programo"
+    r"|construido|construyo|disenado|diseno)"
+    + _COSA
+    + r"|quien esta detras( de (esto|este proyecto))?"
+    r"|quien es (jorge|el autor|el creador)( (de esto|del proyecto|de este proyecto))?"
+    r"|(es )?jorge (es )?(un )?(programador|ingeniero|desarrollador)"
+    r"|(ha programado jorge|jorge ha programado|jorge sabe programar)" + _COSA
+    + r")"
+)
+_AUTHOR_QUESTION = re.compile(
+    r"who (made|built|created|developed|designed|programmed|is behind)"
+    r"( (this|it|this project|the project|this app))?"
+)
+
+
+def _respuesta_autor(pregunta: str) -> str | None:
+    plano = unicodedata.normalize("NFKD", pregunta.lower())
+    plano = "".join(c for c in plano if not unicodedata.combining(c))
+    plano = " ".join(re.sub(r"[^a-z0-9 ]", " ", plano).split())
+    if _PREGUNTA_AUTOR.fullmatch(plano):
+        return _AUTOR
+    if _AUTHOR_QUESTION.fullmatch(plano):
+        return _AUTOR_EN
+    return None
+
+
 async def responder(api_key: str, pregunta: str, modo: str = "tech") -> dict:
     """Responde una pregunta. modo='user' (bot usuario) o 'tech' (reclutador)."""
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY no configurada")
     if modo not in ("user", "tech"):
         raise ValueError(f"Modo desconocido: {modo}")
+
+    autor = _respuesta_autor(pregunta) if modo == "tech" else None
+    if autor:
+        return {"respuesta": autor, "fuentes": [], "modelo": "respuesta-fija"}
 
     indice = get_indice()
     docs = buscar(indice, pregunta)
