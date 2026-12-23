@@ -246,7 +246,7 @@ _PERSONA_USUARIO = [
             'proyecto de forma clara y útil.'
         ),
     "Reglas:",
-    "- Responde en español, claro y directo, como explicaría el desarrollador el proyecto.",
+    "- Responde en español, claro y directo, como lo explicaría su autor.",
     (
             '- Si el contexto contiene información relevante, úsala para responder con tus '
             'palabras y apóyate en los datos.'
@@ -277,6 +277,10 @@ _PERSONA_TECH = [
     (
         "Eres el asistente de KAVANA Steelworks, un prototipo de MES para plantas que "
         "trabajan con bobinas de acero."
+    ),
+    (
+        "Nunca llames a Jorge ingeniero, programador ni desarrollador: "
+        "di «Jorge» o «su autor»."
     ),
     (
         "Quien pregunta suele ser un responsable de planta o un reclutador que valora el "
