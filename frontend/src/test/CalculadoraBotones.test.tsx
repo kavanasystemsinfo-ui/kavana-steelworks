@@ -39,6 +39,29 @@ describe('Calculadoras del puesto', () => {
     expect(boton.className).not.toMatch(/bg-\[#/)
   })
 
+  it('borra la calculadora elegida solo después de confirmar', async () => {
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === 'DELETE'
+          ? { ok: true, status: 204, json: async () => undefined }
+          : { ok: true, status: 200, json: async () => [palet] },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    render(<CalculadoraBotones puesto="LINEA-1" onSumar={vi.fn()} />)
+    const user = userEvent.setup()
+    const borrados = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+
+    await user.click(await screen.findByRole('button', { name: /borrar calculadora/i }))
+    await user.click(screen.getByRole('button', { name: /cancelar/i }))
+    expect(borrados()).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: /borrar calculadora/i }))
+    await user.click(screen.getByRole('button', { name: /sí, borrar/i }))
+    expect(String(borrados()[0][0])).toMatch(/calculadoras\/c1$/)
+    expect(await screen.findByText('Sin calculadoras en este puesto')).toBeInTheDocument()
+  })
+
   it('crea una calculadora nueva con el total del palet a la vista', async () => {
     const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
       Promise.resolve({

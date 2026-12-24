@@ -16,6 +16,9 @@ export function CalculadoraBotones({
   const [lista, setLista] = useState<Calculadora[]>([])
   const [elegida, setElegida] = useState<string>('')
   const [creando, setCreando] = useState(false)
+  // Id pendiente de confirmar: borrar pide un segundo toque
+  const [porBorrar, setPorBorrar] = useState('')
+  const [errorBorrar, setErrorBorrar] = useState('')
 
   useEffect(() => {
     if (!puesto) return
@@ -37,6 +40,19 @@ export function CalculadoraBotones({
   const boton =
     'min-h-[84px] rounded-xl border font-[inherit] flex flex-col items-center justify-center gap-0.5 transition-colors disabled:opacity-40'
   const nombre = calc?.nombre ?? null
+
+  const borrar = async (id: string) => {
+    setErrorBorrar('')
+    try {
+      await api.borrarCalculadora(id)
+      const resto = lista.filter((c) => c.id !== id)
+      setLista(resto)
+      setElegida(resto[0]?.id ?? '')
+    } catch (e) {
+      setErrorBorrar(e instanceof Error ? e.message : 'No se pudo borrar')
+    }
+    setPorBorrar('')
+  }
 
   return (
     <div className="space-y-3">
@@ -64,7 +80,30 @@ export function CalculadoraBotones({
         >
           Nueva calculadora
         </button>
+        {calc && porBorrar !== calc.id && (
+          <button
+            type="button"
+            onClick={() => setPorBorrar(calc.id)}
+            className="min-h-[40px] rounded-lg px-3 text-sm font-semibold text-p-texto2 hover:underline"
+          >
+            Borrar calculadora
+          </button>
+        )}
       </div>
+      {calc && porBorrar === calc.id && (
+        <div role="group" aria-label="Confirmar borrado" className="flex flex-wrap items-center gap-3 rounded-xl border border-p-borde px-4 py-3">
+          <span className="text-sm">
+            ¿Borrar «{calc.nombre}»? Dejará de salir a todos los operarios de este puesto.
+          </span>
+          <button type="button" onClick={() => borrar(calc.id)} className="min-h-[44px] rounded-lg border border-p-mal px-4 text-sm font-bold text-p-mal">
+            Sí, borrar
+          </button>
+          <button type="button" onClick={() => setPorBorrar('')} className="min-h-[44px] rounded-lg border border-p-borde px-4 text-sm font-semibold">
+            Cancelar
+          </button>
+        </div>
+      )}
+      {errorBorrar && <p role="alert" className="text-sm text-p-mal">{errorBorrar}</p>}
       <p className="text-sm text-p-texto2">
         Puedes crear las tuyas con «Nueva calculadora»: piezas por paquete, paquetes por fila y filas por
         palet. La verá cualquier operario de este puesto.

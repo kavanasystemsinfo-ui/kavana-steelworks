@@ -103,6 +103,38 @@ def test_calculadoras_del_puesto(db_session, tenant, user):
     assert otro == []
 
 
+def test_borrar_una_calculadora_del_puesto(db_session, tenant, user):
+    cliente = _cliente(db_session, user)
+    datos = {
+        "puesto": "LINEA-1", "nombre": "Mal creada",
+        "piezas_paquete": 5, "paquetes_fila": 2, "filas_palet": 4,
+    }
+    calc_id = cliente.post("/api/v1/production/calculadoras", json=datos).json()["id"]
+
+    assert cliente.delete(f"/api/v1/production/calculadoras/{calc_id}").status_code == 204
+    lista = cliente.get("/api/v1/production/calculadoras", params={"puesto": "LINEA-1"}).json()
+    assert lista == []
+    assert cliente.delete(f"/api/v1/production/calculadoras/{calc_id}").status_code == 404
+
+
+def test_no_se_borra_la_calculadora_de_otra_empresa(db_session, tenant, user):
+    from app.models import CalculadoraPuesto, Tenant
+
+    otra = Tenant(name="Otra", slug="otra-empresa")
+    db_session.add(otra)
+    db_session.flush()
+    ajena = CalculadoraPuesto(
+        tenant_id=otra.id, puesto="LINEA-1", nombre="Ajena",
+        piezas_paquete=1, paquetes_fila=1, filas_palet=1,
+    )
+    db_session.add(ajena)
+    db_session.commit()
+
+    r = _cliente(db_session, user).delete(f"/api/v1/production/calculadoras/{ajena.id}")
+    assert r.status_code == 404
+    assert db_session.get(CalculadoraPuesto, ajena.id) is not None
+
+
 def test_el_registro_guarda_el_desglose_de_la_calculadora(db_session, tenant, user):
     orden, linea, _ = _escenario(db_session, tenant, user)
     cliente = _cliente(db_session, user)
