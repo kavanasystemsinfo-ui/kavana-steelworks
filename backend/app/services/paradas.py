@@ -169,6 +169,7 @@ def paradas_en(db: Session, tenant_id, desde: datetime, hasta: datetime) -> list
                     "motivo": TIPOS_INCIDENCIA.get(inc.tipo, "incidencia"),
                     "descripcion": inc.descripcion,
                     "minutos": minutos,
+                    "desde": max(creada, desde),
                     "abierta": abierta,
                 }
             )
@@ -185,6 +186,7 @@ def paradas_en(db: Session, tenant_id, desde: datetime, hasta: datetime) -> list
                     "motivo": MOTIVOS_PARADA[p.motivo],
                     "descripcion": p.nota or "",
                     "minutos": minutos,
+                    "desde": max(_utc(p.inicio), desde),
                     "abierta": p.fin is None,
                 }
             )

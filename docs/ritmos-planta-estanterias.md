@@ -130,4 +130,4 @@ Un turno entero de puntal de 80 sin averías daría unas 4,5 bobinas. La media b
 - Pesos: `MATERIALES_PLANTA`, en `seed_catalogo_planta.py`. Las bobinas que ya están en la base se gastan con su peso; las siguientes llegan con el nuevo.
 - Base ya sembrada: un puesto pasa al ritmo nuevo solo si conserva el de la siembra anterior (`RITMOS_ANTERIORES`). Cualquier otro valor no se toca. No hay migración.
 - Cambio de bobina: parada con motivo «ajustes» y nota «Cambio de bobina: sale … y entra …», con operario, orden y duración. No se registra si otra orden sigue con la misma bobina.
-- El histórico no se reescribe: los días anteriores a la subida conservan los ritmos antiguos.
+- El histórico no se reescribe. Los días anteriores al cambio se miden con el ritmo que tenía entonces cada puesto (`ritmos_anteriores`, en `backend/app/services/ritmos.py`, T-216). Vale también para los ritmos que se cambien desde Admin.

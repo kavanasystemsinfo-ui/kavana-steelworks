@@ -5,7 +5,7 @@ conserva) y los nuevos se crean o se renombran. El simulador registra cada traba
 nombre del operario del puesto y del turno (`operario_de`).
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -32,6 +32,8 @@ PUESTOS_PLANTA = [
 RITMOS_ANTERIORES = {
     "PERF-PUN": "50", "PERF-LAR": "70", "PERF-TRA": "200", "ROB-1": "70", "PIN-1": "150",
 }
+# La demo pública pasó a los ritmos nuevos a esta hora sin apuntar los que tenía (T-216)
+CAMBIO_RITMOS = datetime(2026, 12, 22, 22, 30, tzinfo=UTC)
 
 # Puestos que trabajan las piezas del paso anterior: no vinculan bobina (T-187).
 # Solo las perfiladoras, la prensa y la plegadora transforman la bobina.
@@ -93,6 +95,10 @@ def email_operario(puesto: str, turno: str) -> str | None:
     return _slug(nombres[TURNOS.index(turno)]) if nombres else None
 
 
+def _utc(momento: datetime) -> datetime:
+    return momento.replace(tzinfo=UTC) if momento.tzinfo is None else momento
+
+
 def turno_de(momento: datetime) -> str:
     from app.services.shifts import TZ_PLANTA
 
@@ -123,6 +129,7 @@ def asegurar_planta_realista(db: Session, tenant_id) -> dict:
     """Crea los 8 puestos, los 24 operarios y el catálogo, y desactiva los puestos
     antiguos."""
     from app.services.auth import hash_password
+    from app.services.ritmos import apuntar_ritmo_anterior, cambiar_ritmo
 
     cambios = {"puestos": 0, "operarios": 0, "desactivados": 0}
     grupos: dict[str, WorkstationGroup] = {}
@@ -158,7 +165,14 @@ def asegurar_planta_realista(db: Session, tenant_id) -> dict:
             puesto.group_id = grupos[grupo].id
             actual, anterior = puesto.piezas_hora_nominal, RITMOS_ANTERIORES.get(code)
             if actual is None or (anterior and actual == Decimal(anterior)):
-                puesto.piezas_hora_nominal = Decimal(ritmo)
+                cambiar_ritmo(puesto, Decimal(ritmo))
+            elif (
+                anterior
+                and actual == Decimal(ritmo)
+                and not puesto.ritmos_anteriores
+                and _utc(puesto.created_at) < CAMBIO_RITMOS
+            ):
+                apuntar_ritmo_anterior(puesto, Decimal(anterior), CAMBIO_RITMOS)
             if not puesto.is_active:
                 puesto.is_active = True
 

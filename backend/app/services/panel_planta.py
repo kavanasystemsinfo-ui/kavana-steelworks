@@ -9,7 +9,8 @@ registrados y nada supuesto:
   abiertas, hasta ahora), recortadas a la ventana;
 - eficiencia (OEE) = tiempo en marcha × velocidad × calidad:
   tiempo en marcha = horas trabajadas / (trabajadas + paradas),
-  velocidad = piezas / (ritmo nominal × horas trabajadas),
+  velocidad = piezas / (ritmo nominal × horas trabajadas), con el ritmo que el
+  puesto tenía en ese momento (services/ritmos),
   calidad = 1 − kg de chatarra / kg de material;
 - entregas: órdenes cuya última producción cae en el periodo, a tiempo si fue
   antes de su fecha de entrega.
@@ -29,6 +30,7 @@ from app.models import Order, OrderLine, ProductionLog, Tenant, Workstation
 from app.services.objetivos import objetivos_tenant
 from app.services.panel_turno import _utc, resumen_turno
 from app.services.paradas import paradas_en
+from app.services.ritmos import ritmo_en, tramos_de_ritmo
 from app.services.shifts import TZ_PLANTA
 
 PERIODOS = ("hoy", "semana", "8semanas")
@@ -81,13 +83,22 @@ def _medir(db: Session, tenant_id: uuid.UUID, desde: datetime, hasta: datetime) 
         )
     ).all()
     activos = {w.code for w in activos_ws}
-    ritmos = {w.code: float(w.piezas_hora_nominal) for w in activos_ws if w.piezas_hora_nominal}
+    con_ritmo = {w.code: (w, tramos_de_ritmo(w)) for w in activos_ws if w.piezas_hora_nominal}
+
+    def ritmo_de(code: str | None, momento: datetime) -> float:
+        """Ritmo nominal del puesto entonces; 0 si no tiene."""
+        if code not in con_ritmo:
+            return 0.0
+        ws, tramos = con_ritmo[code]
+        return ritmo_en(ws, momento, tramos) or 0.0
 
     por_puesto: dict[str, dict] = defaultdict(
         lambda: {
             "piezas": 0.0,
             "horas": 0.0,
             "piezas_medidas": 0.0,
+            "nominal": 0.0,  # piezas a ritmo nominal en las horas trabajadas
+            "nominal_paradas": 0.0,  # y en las paradas
             "paradas_min": 0.0,
             "paradas_n": 0,
             "kg_material": 0.0,
@@ -130,7 +141,9 @@ def _medir(db: Session, tenant_id: uuid.UUID, desde: datetime, hasta: datetime) 
         p["piezas"] += cantidad
         eficiencia = float(log.eficiencia) if log.eficiencia else 0.0
         if eficiencia:
-            p["horas"] += cantidad / eficiencia
+            horas = cantidad / eficiencia
+            p["horas"] += horas
+            p["nominal"] += ritmo_de(log.workstation_id, log.timestamp) * horas
             p["piezas_medidas"] += cantidad
 
     # Incidencias y paradas del operario (avería, ajustes, limpieza...)
@@ -141,6 +154,9 @@ def _medir(db: Session, tenant_id: uuid.UUID, desde: datetime, hasta: datetime) 
         paradas_causa[parada["motivo"]] += parada["minutos"]
         por_puesto[parada["puesto"]]["paradas_min"] += parada["minutos"]
         por_puesto[parada["puesto"]]["paradas_n"] += 1
+        por_puesto[parada["puesto"]]["nominal_paradas"] += (
+            ritmo_de(parada["puesto"], parada["desde"]) * parada["minutos"] / 60
+        )
 
     calidad = 1 - (kg_chatarra / (kg_material + kg_chatarra)) if kg_material + kg_chatarra else 1.0
 
@@ -168,15 +184,15 @@ def _medir(db: Session, tenant_id: uuid.UUID, desde: datetime, hasta: datetime) 
     detalle = []
     horas_tot = paradas_tot = medidas_tot = nominal_tot = 0.0
     plan = 0.0
-    for code in sorted(set(por_puesto) | set(ritmos)):
+    for code in sorted(set(por_puesto) | set(con_ritmo)):
         p = por_puesto[code]
-        ritmo = ritmos.get(code)
-        nominal = ritmo * p["horas"] if ritmo else 0.0
+        ritmo = code in con_ritmo
+        nominal = p["nominal"]
         # La calidad de un puesto es la suya: su chatarra sobre su material
         kg_p = p["kg_material"] + p["kg_chatarra"]
         calidad_p = 1 - p["kg_chatarra"] / kg_p if kg_p else 1.0
         f = factores(p["horas"], p["paradas_min"], p["piezas_medidas"], nominal, calidad_p)
-        plan_p = ritmo * (p["horas"] + p["paradas_min"] / 60) if ritmo else None
+        plan_p = nominal + p["nominal_paradas"] if ritmo else None
         # Un puesto dado de baja no sale en la comparativa (su producción sí cuenta en la planta)
         if code in activos:
             detalle.append(
