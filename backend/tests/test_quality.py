@@ -96,6 +96,17 @@ def test_evaluar_numerico_limites_inclusivos():
     assert evaluar_numerico(100, 5, 5, 94.9) is False
 
 
+def test_evaluar_numerico_el_limite_con_decimales_tambien_pasa():
+    """La tablet manda un float y el plan guarda Decimal: 50.2 en coma flotante es
+    un pelo más que 50,2 y se rechazaba estando justo en el límite."""
+    nominal, tol = Decimal("50.000"), Decimal("0.200")
+    assert evaluar_numerico(nominal, tol, tol, 50.2) is True
+    assert evaluar_numerico(nominal, tol, tol, 49.8) is True
+    assert evaluar_numerico(nominal, tol, tol, 50.21) is False
+    assert evaluar_numerico(nominal, tol, tol, 49.79) is False
+    assert evaluar_numerico(nominal, tol, tol, float("nan")) is False
+
+
 def test_evaluar_numerico_tolerancias_asimetricas():
     assert evaluar_numerico(100, 10, 5, 108) is True  # 100+10=110 -> pasa
     assert evaluar_numerico(100, 10, 5, 96) is True  # 100-5=95 -> pasa

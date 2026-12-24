@@ -12,6 +12,7 @@ El registro NUNCA bloquea la producción: un resultado `rejected` se persiste
 igual y la trazabilidad es best-effort (log_event traga errores).
 """
 
+import math
 import re
 import uuid
 from decimal import Decimal
@@ -29,6 +30,12 @@ _PATRON_LARGO = re.compile(r"largo\s*total|longitud", re.IGNORECASE)
 
 def evaluar_numerico(nominal, tol_plus, tol_minus, valor) -> bool:
     """Límites INCLUSIVOS (spec 04 regla 4): un valor en el límite pasa."""
+    if isinstance(valor, float):
+        # Se compara lo que se tecleó (50.2), no su aproximación binaria, que es
+        # un pelo mayor que el límite Decimal y lo rechazaba
+        if not math.isfinite(valor):
+            return False
+        valor = Decimal(str(valor))
     max_limite = nominal + (tol_plus if tol_plus is not None else 0)
     min_limite = nominal - (tol_minus if tol_minus is not None else 0)
     try:
