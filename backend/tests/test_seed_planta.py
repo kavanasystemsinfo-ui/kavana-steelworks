@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from app.models import OrderLine, ProductionLog, User, Workstation
+from app.models import CalculadoraPuesto, OrderLine, ProductionLog, User, Workstation
 from app.services import simulador
 from app.services.seed_demo import buscar_tenant_demo, seed_demo
 from app.services.seed_estanterias import asegurar_flujo_demo, seed_estanterias
@@ -55,7 +55,7 @@ def test_tres_operarios_distintos_por_puesto_y_es_idempotente(db_session):
     segunda = asegurar_planta_realista(db_session, tenant.id)
     assert segunda == {
         "puestos": 0, "operarios": 0, "desactivados": 0, "ordenes_cerradas": 0,
-        "bobinas_reubicadas": 0,
+        "bobinas_reubicadas": 0, "calculadoras": 0,
     }
     nombres = [n for ternas in OPERARIOS.values() for n in ternas]
     assert len(nombres) == 24 == len(set(nombres))
@@ -64,6 +64,24 @@ def test_tres_operarios_distintos_por_puesto_y_es_idempotente(db_session):
         emails = {email_operario(puesto, t) for t in "ABC"}
         assert len(emails) == 3
     assert len([u for u in antes if u.name in nombres]) == 24
+
+
+def test_cada_puesto_tiene_calculadora_y_no_pisa_las_propias(db_session):
+    tenant = _planta(db_session)
+
+    def calculadoras():
+        return db_session.scalars(
+            select(CalculadoraPuesto).where(CalculadoraPuesto.tenant_id == tenant.id)
+        ).all()
+
+    assert {c.puesto for c in calculadoras()} == {p[0] for p in PUESTOS_PLANTA}
+    propia = calculadoras()[0]
+    propia.filas_palet = 9
+    db_session.flush()
+    total = len(calculadoras())
+    asegurar_planta_realista(db_session, tenant.id)
+    assert len(calculadoras()) == total
+    assert propia.filas_palet == 9
 
 
 def test_el_turno_sale_de_la_hora_de_planta():

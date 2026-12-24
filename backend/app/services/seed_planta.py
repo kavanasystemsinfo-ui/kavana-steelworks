@@ -11,7 +11,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import User, Workstation, WorkstationGroup
+from app.models import CalculadoraPuesto, User, Workstation, WorkstationGroup
 
 # (código, nombre, grupo, color, coste/hora, método de registro, piezas/hora nominal)
 # El ritmo nominal es el de la máquina en marcha, sin paradas. De dónde sale cada uno:
@@ -125,6 +125,44 @@ def operario_de(
     return cache[email]
 
 
+# Calculadoras de palet de ejemplo de cada puesto:
+# (puesto, nombre, piezas por paquete, paquetes por fila, filas por palet)
+CALCULADORAS_PLANTA = [
+    ("PERF-PUN", "Puntal 80 × 3.000", 10, 4, 5),
+    ("PERF-PUN", "Puntal 50 × 2.000", 12, 5, 5),
+    ("PERF-LAR", "Larguero 2.700", 6, 4, 5),
+    ("PERF-TRA", "Travesaño horizontal 1.000", 25, 4, 6),
+    ("PERF-TRA", "Travesaño diagonal 1.250", 20, 4, 6),
+    ("PRE-1", "Pie de bastidor en caja", 50, 4, 4),
+    ("PLE-1", "Estante 1.000 × 500", 5, 2, 10),
+    ("ROB-1", "Larguero soldado", 4, 4, 5),
+    ("MON-1", "Bastidor 1.100 × 3.000", 1, 2, 5),
+    ("PIN-1", "Puntal pintado", 10, 4, 4),
+    ("PIN-1", "Larguero pintado", 4, 4, 5),
+]
+
+
+def asegurar_calculadoras_planta(db: Session, tenant_id) -> int:
+    """Crea las calculadoras de ejemplo que falten. No toca las que ya existen,
+    así que las creadas o cambiadas por quien prueba la demo se respetan."""
+    existentes = {
+        (c.puesto, c.nombre)
+        for c in db.scalars(
+            select(CalculadoraPuesto).where(CalculadoraPuesto.tenant_id == tenant_id)
+        )
+    }
+    nuevas = [
+        CalculadoraPuesto(
+            tenant_id=tenant_id, puesto=puesto, nombre=nombre,
+            piezas_paquete=pp, paquetes_fila=pf, filas_palet=fp,
+        )
+        for puesto, nombre, pp, pf, fp in CALCULADORAS_PLANTA
+        if (puesto, nombre) not in existentes
+    ]
+    db.add_all(nuevas)
+    return len(nuevas)
+
+
 def asegurar_planta_realista(db: Session, tenant_id) -> dict:
     """Crea los 8 puestos, los 24 operarios y el catálogo, y desactiva los puestos
     antiguos."""
@@ -211,6 +249,7 @@ def asegurar_planta_realista(db: Session, tenant_id) -> dict:
     from app.services.seed_catalogo_planta import asegurar_catalogo_planta
 
     asegurar_catalogo_planta(db, tenant_id)
+    cambios["calculadoras"] = asegurar_calculadoras_planta(db, tenant_id)
     return cambios
 
 
