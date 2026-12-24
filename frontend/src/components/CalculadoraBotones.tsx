@@ -65,6 +65,10 @@ export function CalculadoraBotones({
           Nueva calculadora
         </button>
       </div>
+      <p className="text-sm text-p-texto2">
+        Puedes crear las tuyas con «Nueva calculadora»: piezas por paquete, paquetes por fila y filas por
+        palet. La verá cualquier operario de este puesto.
+      </p>
 
       <div className="grid grid-cols-4 gap-3">
         <button
