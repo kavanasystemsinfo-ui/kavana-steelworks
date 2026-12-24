@@ -226,6 +226,26 @@ def crear_calculadora(
     return _calculadora_dict(calc)
 
 
+@router.delete("/calculadoras/{calculadora_id}", status_code=204)
+def borrar_calculadora(
+    calculadora_id: uuid.UUID,
+    db: DbDep,
+    current_user: Annotated[
+        User,
+        Depends(require_roles(get_current_user, "operator")),
+    ] = None,
+):
+    """Quita una calculadora del puesto. Los partes ya registrados conservan el
+    nombre en su desglose, así que no cambian."""
+    from app.models import CalculadoraPuesto
+
+    calc = db.get(CalculadoraPuesto, calculadora_id)
+    if calc is None or calc.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=404, detail="Esa calculadora ya no existe")
+    db.delete(calc)
+    db.commit()
+
+
 class ParadaIn(BaseModel):
     puesto: str = Field(min_length=1, max_length=100)
     motivo: str

@@ -1203,6 +1203,10 @@ export const api = {
     return request('/production/calculadoras', { method: 'POST', body: JSON.stringify(data) })
   },
 
+  borrarCalculadora(id: string): Promise<void> {
+    return request(`/production/calculadoras/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
   getFicha(orderId: string, lineId: string): Promise<FichaOrden> {
     return request(`/production/ficha?order_id=${encodeURIComponent(orderId)}&line_id=${encodeURIComponent(lineId)}`)
   },
